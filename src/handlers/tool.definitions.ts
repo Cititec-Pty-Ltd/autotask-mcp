@@ -1543,7 +1543,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   {
     name: 'autotask_remove_ticket_additional_contact',
     description:
-      'Remove a contact from a ticket\'s additional contacts. Pass the contact ID, not the link row ID. ' +
+      '⚠ DESTRUCTIVE. Removes a contact from a ticket\'s additional contacts (add it back with autotask_add_ticket_additional_contact to undo). Pass the contact ID, not the link row ID. ' +
       'The contact record itself is not deleted. Confirm with the user before invoking.',
     annotations: {
       title: 'Remove additional contact from ticket',
@@ -1598,7 +1598,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   {
     name: 'autotask_remove_ticket_additional_configuration_item',
     description:
-      'Remove a configuration item from a ticket\'s additional configuration items. Pass the configuration item ID, not the link row ID. ' +
+      '⚠ DESTRUCTIVE. Removes a configuration item from a ticket\'s additional configuration items (add it back with autotask_add_ticket_additional_configuration_item to undo). Pass the configuration item ID, not the link row ID. ' +
       'The configuration item itself is not deleted. Confirm with the user before invoking.',
     annotations: {
       title: 'Remove additional configuration item from ticket',
