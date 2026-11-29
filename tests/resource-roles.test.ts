@@ -336,6 +336,68 @@ describe('autotask_create_time_entry roleID', () => {
   });
 });
 
+describe('several roles: the default Service Desk role', () => {
+  function patched(calls: Array<{ path: string; method: string; body: any }>): any {
+    const call = calls.find(c => c.method === 'PATCH' && c.path.endsWith('/Tickets'));
+    expect(call).toBeDefined();
+    return call!.body;
+  }
+
+  test("uses the resource's default Service Desk role when it is one of their active roles", async () => {
+    const { calls } = mockAutotask({
+      ...ryanRoles,
+      [`/Resources/${RYAN}`]: () => ({ item: { id: RYAN, firstName: 'Ryan', lastName: 'Rampersaud', defaultServiceDeskRoleID: 502 } }),
+      '/Tickets': () => ({ itemId: 12345 }),
+    });
+
+    const result = await handler().callTool('autotask_update_ticket', { ticketId: 12345, assignedResourceID: RYAN });
+
+    expect(result.isError).toBeFalsy();
+    expect(patched(calls)).toMatchObject({ assignedResourceID: RYAN, assignedResourceRoleID: 502 });
+  });
+
+  test('a default role that is not one of their active roles is not used: refused, listing the roles', async () => {
+    const { calls } = mockAutotask({
+      ...ryanRoles,
+      [`/Resources/${RYAN}`]: () => ({ item: { id: RYAN, defaultServiceDeskRoleID: 999 } }),
+      '/Tickets': () => ({ itemId: 12345 }),
+    });
+
+    const result = await handler().callTool('autotask_update_ticket', { ticketId: 12345, assignedResourceID: RYAN });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('Engineer (roleID 502)');
+    expect(calls.some(c => c.method === 'PATCH' && c.path.endsWith('/Tickets'))).toBe(false);
+  });
+
+  test('a named role still wins over the default', async () => {
+    const { calls } = mockAutotask({
+      ...ryanRoles,
+      [`/Resources/${RYAN}`]: () => ({ item: { id: RYAN, defaultServiceDeskRoleID: 502 } }),
+      '/Tickets': () => ({ itemId: 12345 }),
+    });
+
+    await handler().callTool('autotask_update_ticket', {
+      ticketId: 12345, assignedResourceID: RYAN, assignedResourceRoleName: 'Help Desk',
+    });
+
+    expect(patched(calls).assignedResourceRoleID).toBe(501);
+  });
+});
+
+describe('compact resource search results', () => {
+  test('autotask_search_resources is formatted as resources: names kept, not task fields', async () => {
+    const { detectEntityType } = await import('../src/utils/response.formatter');
+    expect(detectEntityType('autotask_search_resources')).toBe('resources');
+    expect(detectEntityType('autotask_search_resource_roles')).toBe('resources');
+    expect(detectEntityType('autotask_search_tasks')).toBe('tasks');
+    expect(detectEntityType('autotask_search_tickets')).toBe('tickets');
+    expect(detectEntityType('autotask_search_projects')).toBe('projects');
+    const r = formatCompactResponse([{ id: RYAN, firstName: 'Ryan', lastName: 'Rampersaud', email: 'r@example.com', isActive: true, title: 'Engineer' }], 'resources', {});
+    expect(r.items[0]).toMatchObject({ id: RYAN, firstName: 'Ryan', lastName: 'Rampersaud' });
+  });
+});
+
 describe('compact search results keep the role ids', () => {
   test('time entries carry roleID and tickets carry assignedResourceRoleID', () => {
     const entries = formatCompactResponse([{ id: 1, resourceID: RYAN, roleID: 501, ticketID: 2, dateWorked: '2026-09-10', hoursWorked: 1, summaryNotes: 'x', internalNotes: 'y', billingCodeID: 9 }], 'timeEntries', {});

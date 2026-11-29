@@ -96,16 +96,20 @@ export function formatCompactResponse(
  * Detect entity type from tool name.
  */
 export function detectEntityType(toolName: string): EntityType | null {
+  // Match on the part after the "autotask_" prefix: "autotask" itself contains "task", which
+  // made every tool after the task check (resources) look like a task, so resource searches
+  // kept the task fields (id and job title) and lost the person's name.
+  const name = toolName.replace(/^autotask_/, '');
   // Order matters - check more specific patterns first
-  if (toolName.includes('billing_item_approval')) return 'billingItemApprovalLevels';
-  if (toolName.includes('billing_item')) return 'billingItems';
-  if (toolName.includes('time_entr')) return 'timeEntries';
-  if (toolName.includes('ticket')) return 'tickets';
-  if (toolName.includes('compan')) return 'companies';
-  if (toolName.includes('contact')) return 'contacts';
-  if (toolName.includes('project')) return 'projects';
-  if (toolName.includes('task')) return 'tasks';
-  if (toolName.includes('resource')) return 'resources';
+  if (name.includes('billing_item_approval')) return 'billingItemApprovalLevels';
+  if (name.includes('billing_item')) return 'billingItems';
+  if (name.includes('time_entr')) return 'timeEntries';
+  if (name.includes('ticket')) return 'tickets';
+  if (name.includes('compan')) return 'companies';
+  if (name.includes('contact')) return 'contacts';
+  if (name.includes('project')) return 'projects';
+  if (name.includes('task')) return 'tasks';
+  if (name.includes('resource')) return 'resources';
   return null;
 }
 
