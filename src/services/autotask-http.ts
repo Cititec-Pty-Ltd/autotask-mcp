@@ -368,8 +368,11 @@ export function isThreadLimitMessage(detail: string): boolean {
 }
 
 /**
- * POST /{Entity}/query and POST .../query/next are reads. Child collections
- * use the same suffix. Pagination passes an absolute nextPageUrl.
+ * POST /{Entity}/query, POST .../query/next and POST .../query/count are
+ * reads. Child collections use the same suffix. Pagination passes an absolute
+ * nextPageUrl. Counts must classify the same as queries: otherwise an
+ * acting-user email impersonates the count (narrowing what it sees versus the
+ * matching search) and it loses the thread-limit retry reads get.
  */
 export function isAutotaskQueryRead(method: string, path: string): boolean {
   if (method.toUpperCase() !== 'POST') return false;
@@ -383,7 +386,7 @@ export function isAutotaskQueryRead(method: string, path: string): boolean {
   } else {
     pathname = path.split('?')[0] ?? path;
   }
-  return /\/query(?:\/next)?$/i.test(pathname);
+  return /\/query(?:\/(?:next|count))?$/i.test(pathname);
 }
 
 /**

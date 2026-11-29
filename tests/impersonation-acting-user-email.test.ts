@@ -362,6 +362,17 @@ describe('AutotaskHttpClient with an acting-user email', () => {
     expect(calls.every((c) => !('ImpersonationResourceId' in c.headers))).toBe(true);
   });
 
+  it('does not impersonate a ticket count, so it sees what the matching search sees', async () => {
+    const calls = stubFetch((c) =>
+      c.url.endsWith('/Resources/query')
+        ? resourceRows([{ id: 77, email: 'tech@example.com', isActive: true }])
+        : { status: 200, body: { queryCount: 3 } }
+    );
+    await expect(service('tech@example.com').countTickets({ status: 1 })).resolves.toBe(3);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/ATServicesRest/v1.0/Tickets/query/count']);
+    expect(calls[0]!.headers).not.toHaveProperty('ImpersonationResourceId');
+  });
+
   it('writes as the API user when nothing matches', async () => {
     const calls = stubFetch((c) =>
       c.url.endsWith('/Resources/query') ? resourceRows([]) : { status: 200, body: { itemId: 1 } }
