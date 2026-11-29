@@ -110,6 +110,8 @@ describe('thread-limit vs hourly 429', () => {
         'https://webservices28.autotask.net/ATServicesRest/v1.0/Tickets/query/next?paging=abc'
       )
     ).toBe(true);
+    expect(isAutotaskQueryRead('POST', '/Tickets/query/count')).toBe(true);
+    expect(isAutotaskQueryRead('POST', '/Tickets/query/counts')).toBe(false);
     expect(isAutotaskQueryRead('POST', '/Tickets')).toBe(false);
     expect(isAutotaskQueryRead('POST', '/Tickets/querySomething')).toBe(false);
     expect(isAutotaskQueryRead('PATCH', '/Tickets/query')).toBe(false);
@@ -136,6 +138,25 @@ describe('thread-limit vs hourly 429', () => {
       // Cooldown was not armed: the next call still goes upstream.
       await client.rawRequest('GET', '/Tickets/7');
       expect(calls).toBe(3);
+    } finally {
+      fetchMock.mockRestore();
+      random.mockRestore();
+    }
+  });
+
+  it('backs off a thread-limit 429 on a /query/count POST like a query', async () => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const client = makeClient();
+    let calls = 0;
+    const fetchMock = jest.spyOn(global, 'fetch' as any).mockImplementation(() => {
+      calls += 1;
+      return Promise.resolve(calls === 1 ? threadLimitResponse() : jsonResponse(200, { queryCount: 42 }));
+    });
+
+    try {
+      await expect(client.count('Tickets', [{ op: 'eq', field: 'status', value: 1 }])).resolves.toBe(42);
+      expect(calls).toBe(2);
+      expect(sleep).toHaveBeenCalledTimes(1);
     } finally {
       fetchMock.mockRestore();
       random.mockRestore();
