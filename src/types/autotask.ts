@@ -316,6 +316,31 @@ export interface AutotaskTicketNote {
   [key: string]: any;
 }
 
+// Child of Tickets. Create/query/delete only (no update).
+export interface AutotaskTicketAdditionalContact {
+  id?: number;
+  ticketID?: number;
+  contactID?: number;
+  [key: string]: any;
+}
+
+// Child of Tickets. Create/query/delete only (no update).
+export interface AutotaskTicketAdditionalConfigurationItem {
+  id?: number;
+  ticketID?: number;
+  configurationItemID?: number;
+  [key: string]: any;
+}
+
+export interface AutotaskChecklistLibrary {
+  id?: number;
+  name?: string;
+  description?: string;
+  isActive?: boolean;
+  entityType?: number;
+  [key: string]: any;
+}
+
 export interface AutotaskTicketChecklistItem {
   id?: number;
   ticketID?: number;

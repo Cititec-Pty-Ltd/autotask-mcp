@@ -32,6 +32,9 @@ import {
   AutotaskTicketAttachment,
   AutotaskTicketNoteAttachment,
   AutotaskTicketChecklistItem,
+  AutotaskTicketAdditionalContact,
+  AutotaskTicketAdditionalConfigurationItem,
+  AutotaskChecklistLibrary,
   AutotaskTicketAttachmentCreateRequest,
   AutotaskExpenseReport,
   AutotaskExpenseItem,
@@ -451,52 +454,7 @@ export class AutotaskService {
     try {
       this.logger.debug('Searching tickets with options:', options);
 
-      const filters: QueryFilter[] = [];
-
-      if (options.searchTerm) {
-        filters.push({ op: 'beginsWith', field: 'ticketNumber', value: options.searchTerm });
-      }
-
-      if (options.status !== undefined) {
-        filters.push({ op: 'eq', field: 'status', value: options.status });
-      } else {
-        filters.push({ op: 'noteq', field: 'status', value: 5 }); // 5 = Complete (Autotask REST uses 'noteq', not 'ne')
-      }
-
-      if (options.queueID !== undefined) {
-        filters.push({ op: 'eq', field: 'queueID', value: options.queueID });
-      }
-
-      if (options.priority !== undefined) {
-        filters.push({ op: 'eq', field: 'priority', value: options.priority });
-      }
-
-      if (options.unassigned === true) {
-        filters.push({ op: 'notExist', field: 'assignedResourceID' }); // Autotask matches nothing on eq null
-      } else if (options.assignedResourceID !== undefined) {
-        filters.push({ op: 'eq', field: 'assignedResourceID', value: options.assignedResourceID });
-      }
-
-      const companyId = options.companyID ?? options.companyId;
-      if (companyId !== undefined) {
-        filters.push({ op: 'eq', field: 'companyID', value: companyId });
-      }
-
-      const contactId = options.contactID ?? options.contactId;
-      if (contactId !== undefined) {
-        filters.push({ op: 'eq', field: 'contactID', value: contactId });
-      }
-
-      if (options.createdAfter) {
-        filters.push({ op: 'gte', field: 'createDate', value: options.createdAfter });
-      }
-      if (options.createdBefore) {
-        filters.push({ op: 'lte', field: 'createDate', value: options.createdBefore });
-      }
-      if (options.lastActivityAfter) {
-        filters.push({ op: 'gte', field: 'lastActivityDate', value: options.lastActivityAfter });
-      }
-
+      const filters = this.buildTicketFilters(options);
       const pageSize = Math.min(options.pageSize || 25, 500);
       const tickets = await http.query<AutotaskTicket>('Tickets', filters, { maxRecords: pageSize });
       const optimized = tickets.map(t => this.optimizeTicketDataAggressive(t));
@@ -507,6 +465,79 @@ export class AutotaskService {
       this.logger.error('Failed to search tickets:', error);
       throw error;
     }
+  }
+
+  /**
+   * Number of tickets matching the same filters as searchTickets(), via
+   * POST /Tickets/query/count — no rows are fetched, so there is no 500-row
+   * cap. Like searchTickets, an omitted `status` excludes Complete tickets.
+   */
+  async countTickets(options: AutotaskQueryOptionsExtended = {}): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug('Counting tickets with options:', options);
+      const n = await http.count('Tickets', this.buildTicketFilters(options));
+      this.logger.info(`Counted ${n} tickets`);
+      return n;
+    } catch (error) {
+      this.logger.error('Failed to count tickets:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Ticket query filters shared by searchTickets() and countTickets(), so a
+   * count always matches what the search would return. Always holds at least
+   * the status clause, so it is never empty.
+   */
+  private buildTicketFilters(options: AutotaskQueryOptionsExtended): QueryFilter[] {
+    const filters: QueryFilter[] = [];
+
+    if (options.searchTerm) {
+      filters.push({ op: 'beginsWith', field: 'ticketNumber', value: options.searchTerm });
+    }
+
+    if (options.status !== undefined) {
+      filters.push({ op: 'eq', field: 'status', value: options.status });
+    } else {
+      filters.push({ op: 'noteq', field: 'status', value: 5 }); // 5 = Complete (Autotask REST uses 'noteq', not 'ne')
+    }
+
+    if (options.queueID !== undefined) {
+      filters.push({ op: 'eq', field: 'queueID', value: options.queueID });
+    }
+
+    if (options.priority !== undefined) {
+      filters.push({ op: 'eq', field: 'priority', value: options.priority });
+    }
+
+    if (options.unassigned === true) {
+      filters.push({ op: 'notExist', field: 'assignedResourceID' }); // Autotask matches nothing on eq null
+    } else if (options.assignedResourceID !== undefined) {
+      filters.push({ op: 'eq', field: 'assignedResourceID', value: options.assignedResourceID });
+    }
+
+    const companyId = options.companyID ?? options.companyId;
+    if (companyId !== undefined) {
+      filters.push({ op: 'eq', field: 'companyID', value: companyId });
+    }
+
+    const contactId = options.contactID ?? options.contactId;
+    if (contactId !== undefined) {
+      filters.push({ op: 'eq', field: 'contactID', value: contactId });
+    }
+
+    if (options.createdAfter) {
+      filters.push({ op: 'gte', field: 'createDate', value: options.createdAfter });
+    }
+    if (options.createdBefore) {
+      filters.push({ op: 'lte', field: 'createDate', value: options.createdBefore });
+    }
+    if (options.lastActivityAfter) {
+      filters.push({ op: 'gte', field: 'lastActivityDate', value: options.lastActivityAfter });
+    }
+
+    return filters;
   }
 
   private optimizeTicketDataAggressive(ticket: AutotaskTicket): AutotaskTicket {
@@ -1945,6 +1976,178 @@ export class AutotaskService {
       this.logger.info(`Checklist item ${itemId} deleted from ticket ${ticketId}`);
     } catch (error) {
       this.logger.error(`Failed to delete checklist item ${itemId} from ticket ${ticketId}:`, error);
+      throw error;
+    }
+  }
+
+  // =====================================================
+  // Ticket Checklist Libraries (apply a library to a ticket)
+  // =====================================================
+
+  /**
+   * ChecklistLibraries (top-level, queryable). `activeOnly` defaults to true:
+   * Autotask refuses to apply an inactive library to a ticket.
+   */
+  async searchChecklistLibraries(
+    options: { name?: string; activeOnly?: boolean; pageSize?: number } = {}
+  ): Promise<AutotaskChecklistLibrary[]> {
+    const http = await this.ensureClient();
+    try {
+      const filters: QueryFilter[] = [];
+      if (options.name) filters.push({ op: 'contains', field: 'name', value: options.name });
+      if (options.activeOnly !== false) filters.push({ op: 'eq', field: 'isActive', value: true });
+      const pageSize = Math.min(options.pageSize || 50, 500);
+      const rows = await http.query<AutotaskChecklistLibrary>(
+        'ChecklistLibraries',
+        filters.length > 0 ? filters : MATCH_ALL,
+        { maxRecords: pageSize }
+      );
+      this.logger.info(`Retrieved ${rows.length} checklist libraries`);
+      return rows;
+    } catch (error) {
+      this.logger.error('Failed to search checklist libraries:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * POST /Tickets/{ticketId}/ChecklistLibraries — TicketChecklistLibraries is
+   * create-only (no query/update/delete). Autotask appends every item of the
+   * library to the end of the ticket's checklist; applying the same library
+   * twice appends the items twice.
+   */
+  async applyChecklistLibraryToTicket(ticketId: number, checklistLibraryId: number): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Applying checklist library ${checklistLibraryId} to ticket ${ticketId}`);
+      const id = await http.childCreate('Tickets', ticketId, 'ChecklistLibraries', {
+        ticketID: ticketId,
+        checklistLibraryID: checklistLibraryId,
+      });
+      this.logger.info(`Checklist library ${checklistLibraryId} applied to ticket ${ticketId}`);
+      return id;
+    } catch (error) {
+      this.logger.error(`Failed to apply checklist library ${checklistLibraryId} to ticket ${ticketId}:`, error);
+      throw error;
+    }
+  }
+
+  // =====================================================
+  // Ticket Additional Contacts / Configuration Items (children of Tickets)
+  // =====================================================
+  // Both are create/query/delete only. Queries go to the top-level entity
+  // (documented as queryable); create and delete go through the parent
+  // ticket, as Autotask requires for child entities.
+
+  async listTicketAdditionalContacts(ticketId: number): Promise<AutotaskTicketAdditionalContact[]> {
+    const http = await this.ensureClient();
+    return http.query<AutotaskTicketAdditionalContact>(
+      'TicketAdditionalContacts',
+      [{ op: 'eq', field: 'ticketID', value: ticketId }],
+      { maxRecords: 500 }
+    );
+  }
+
+  async addTicketAdditionalContact(ticketId: number, contactId: number): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      const id = await http.childCreate('Tickets', ticketId, 'AdditionalContacts', {
+        ticketID: ticketId,
+        contactID: contactId,
+      });
+      this.logger.info(`Contact ${contactId} added to ticket ${ticketId} as additional contact ${id}`);
+      return id;
+    } catch (error) {
+      this.logger.error(`Failed to add contact ${contactId} to ticket ${ticketId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Removes `contactId` from the ticket's additional contacts. Looks up the
+   * link row first, so the caller passes the contact ID it knows rather than
+   * the link row's own ID. Returns the deleted link row's ID, or null when the
+   * contact is not an additional contact on the ticket (nothing deleted).
+   */
+  async removeTicketAdditionalContact(ticketId: number, contactId: number): Promise<number | null> {
+    const http = await this.ensureClient();
+    try {
+      const rows = await http.query<AutotaskTicketAdditionalContact>(
+        'TicketAdditionalContacts',
+        [
+          { op: 'eq', field: 'ticketID', value: ticketId },
+          { op: 'eq', field: 'contactID', value: contactId },
+        ],
+        { maxRecords: 10 }
+      );
+      const row = rows.find(r => r.ticketID === ticketId && r.contactID === contactId);
+      if (!row || typeof row.id !== 'number') return null;
+      await http.childDelete('Tickets', ticketId, 'AdditionalContacts', row.id);
+      this.logger.info(`Contact ${contactId} removed from ticket ${ticketId} (link ${row.id})`);
+      return row.id;
+    } catch (error) {
+      this.logger.error(`Failed to remove contact ${contactId} from ticket ${ticketId}:`, error);
+      throw error;
+    }
+  }
+
+  async listTicketAdditionalConfigurationItems(
+    ticketId: number
+  ): Promise<AutotaskTicketAdditionalConfigurationItem[]> {
+    const http = await this.ensureClient();
+    return http.query<AutotaskTicketAdditionalConfigurationItem>(
+      'TicketAdditionalConfigurationItems',
+      [{ op: 'eq', field: 'ticketID', value: ticketId }],
+      { maxRecords: 500 }
+    );
+  }
+
+  async addTicketAdditionalConfigurationItem(ticketId: number, configurationItemId: number): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      const id = await http.childCreate('Tickets', ticketId, 'AdditionalConfigurationItems', {
+        ticketID: ticketId,
+        configurationItemID: configurationItemId,
+      });
+      this.logger.info(
+        `Configuration item ${configurationItemId} added to ticket ${ticketId} as additional CI ${id}`
+      );
+      return id;
+    } catch (error) {
+      this.logger.error(`Failed to add configuration item ${configurationItemId} to ticket ${ticketId}:`, error);
+      throw error;
+    }
+  }
+
+  /** Same contract as removeTicketAdditionalContact(), for configuration items. */
+  async removeTicketAdditionalConfigurationItem(
+    ticketId: number,
+    configurationItemId: number
+  ): Promise<number | null> {
+    const http = await this.ensureClient();
+    try {
+      const rows = await http.query<AutotaskTicketAdditionalConfigurationItem>(
+        'TicketAdditionalConfigurationItems',
+        [
+          { op: 'eq', field: 'ticketID', value: ticketId },
+          { op: 'eq', field: 'configurationItemID', value: configurationItemId },
+        ],
+        { maxRecords: 10 }
+      );
+      const row = rows.find(
+        r => r.ticketID === ticketId && r.configurationItemID === configurationItemId
+      );
+      if (!row || typeof row.id !== 'number') return null;
+      await http.childDelete('Tickets', ticketId, 'AdditionalConfigurationItems', row.id);
+      this.logger.info(
+        `Configuration item ${configurationItemId} removed from ticket ${ticketId} (link ${row.id})`
+      );
+      return row.id;
+    } catch (error) {
+      this.logger.error(
+        `Failed to remove configuration item ${configurationItemId} from ticket ${ticketId}:`,
+        error
+      );
       throw error;
     }
   }

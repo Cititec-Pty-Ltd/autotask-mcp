@@ -119,6 +119,31 @@ function buildTicketPayload(args: Record<string, any>): Record<string, any> {
   return payload;
 }
 
+/**
+ * Throw a caller-actionable error unless `value` is a positive integer ID.
+ * Runs before any network call, so a missing or malformed ID never reaches
+ * Autotask (where it would come back as an opaque 404 or 500).
+ */
+function requireId(args: Record<string, any>, field: string, hint: string): number {
+  const value = args[field];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`${field} must be a positive integer ID (got ${JSON.stringify(value)}). ${hint}`);
+  }
+  return value;
+}
+
+/**
+ * Re-throw an Autotask HTTP error with a hint about the rule it most likely
+ * broke. Rate-limit errors pass through untouched so callTool() can still
+ * return its typed rate_limited envelope.
+ */
+function withVendorHint(error: unknown, hint: string): never {
+  if (error instanceof AutotaskRateLimitError || vendorStatus(error) === undefined) throw error;
+  const wrapped = new Error(`${(error as Error).message} — ${hint}`) as Error & { status?: number | undefined };
+  wrapped.status = vendorStatus(error);
+  throw wrapped;
+}
+
 /** noteType / publish for the merge notes, when the caller gave them. */
 function noteOptions(a: Record<string, any>): { noteType?: number; publish?: number } {
   const out: { noteType?: number; publish?: number } = {};
@@ -1334,6 +1359,17 @@ export class AutotaskToolHandler {
         const r = await s.searchTickets(opts);
         return { result: r, message: `Found ${r.length} tickets` };
       }],
+      ['autotask_count_tickets', async (a) => {
+        // Same filters as autotask_search_tickets (companyID/companyId both
+        // read by buildTicketFilters). No zero-filter elicitation: a count
+        // fetches no rows, so an unfiltered one is cheap.
+        const { page: _page, pageSize: _pageSize, ...filters } = a;
+        const n = await s.countTickets(filters);
+        // A bare number, not an object: object results go through enhanceItems(),
+        // which warms the company/resource name caches — API calls a count
+        // does not need.
+        return { result: n, message: `${n} tickets match` };
+      }],
       ['autotask_get_ticket_details', async (a) => {
         const r = await s.getTicket(a.ticketID, a.fullDetails);
         // WYREAI-527: a ticket only carries configurationItemID, which tells
@@ -1824,6 +1860,74 @@ export class AutotaskToolHandler {
       ['autotask_delete_ticket_checklist_item', async (a) => {
         await s.deleteTicketChecklistItem(a.ticketId, a.itemId);
         return { result: a.itemId, message: `Successfully deleted ticket checklist item ${a.itemId}` };
+      }],
+      // Checklist libraries
+      ['autotask_search_checklist_libraries', async (a) => {
+        const r = await s.searchChecklistLibraries({ name: a.name, activeOnly: a.activeOnly, pageSize: a.pageSize });
+        return { result: r, message: `Found ${r.length} checklist libraries` };
+      }],
+      ['autotask_apply_ticket_checklist_library', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const libraryId = requireId(a, 'checklistLibraryId', 'Find it with autotask_search_checklist_libraries.');
+        try {
+          const id = await s.applyChecklistLibraryToTicket(ticketId, libraryId);
+          return {
+            result: id,
+            message: `Applied checklist library ${libraryId} to ticket ${ticketId}. Call autotask_search_ticket_checklist_items to see the items.`,
+          };
+        } catch (e) {
+          withVendorHint(e, 'Check that the library is active (autotask_search_checklist_libraries), that the ticket checklist stays within 40 items, and that the API user has ticket checklist permissions.');
+        }
+      }],
+      // Ticket additional contacts
+      ['autotask_list_ticket_additional_contacts', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const r = await s.listTicketAdditionalContacts(ticketId);
+        return { result: r, message: `Ticket ${ticketId} has ${r.length} additional contacts` };
+      }],
+      ['autotask_add_ticket_additional_contact', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const contactId = requireId(a, 'contactId', 'Find the contact with autotask_search_contacts.');
+        try {
+          const id = await s.addTicketAdditionalContact(ticketId, contactId);
+          return { result: id, message: `Added contact ${contactId} to ticket ${ticketId} as an additional contact` };
+        } catch (e) {
+          withVendorHint(e, 'The contact must belong to the ticket\'s company, must not already be on the ticket, and a ticket allows at most 30 additional contacts. Check with autotask_list_ticket_additional_contacts.');
+        }
+      }],
+      ['autotask_remove_ticket_additional_contact', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const contactId = requireId(a, 'contactId', 'Use the contactID from autotask_list_ticket_additional_contacts.');
+        const linkId = await s.removeTicketAdditionalContact(ticketId, contactId);
+        if (linkId === null) {
+          throw new Error(`Contact ${contactId} is not an additional contact on ticket ${ticketId}, so nothing was removed. Call autotask_list_ticket_additional_contacts to see the current list (the primary contact is the ticket's contactID and is changed with autotask_update_ticket).`);
+        }
+        return { result: contactId, message: `Removed contact ${contactId} from ticket ${ticketId}'s additional contacts` };
+      }],
+      // Ticket additional configuration items
+      ['autotask_list_ticket_additional_configuration_items', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const r = await s.listTicketAdditionalConfigurationItems(ticketId);
+        return { result: r, message: `Ticket ${ticketId} has ${r.length} additional configuration items` };
+      }],
+      ['autotask_add_ticket_additional_configuration_item', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const ciId = requireId(a, 'configurationItemId', 'Find the configuration item with autotask_search_configuration_items.');
+        try {
+          const id = await s.addTicketAdditionalConfigurationItem(ticketId, ciId);
+          return { result: id, message: `Added configuration item ${ciId} to ticket ${ticketId} as an additional configuration item` };
+        } catch (e) {
+          withVendorHint(e, 'The configuration item must be active, belong to the ticket\'s company, and not already be on the ticket as its primary or an additional item; a ticket allows at most 100. Check with autotask_list_ticket_additional_configuration_items.');
+        }
+      }],
+      ['autotask_remove_ticket_additional_configuration_item', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const ciId = requireId(a, 'configurationItemId', 'Use the configurationItemID from autotask_list_ticket_additional_configuration_items.');
+        const linkId = await s.removeTicketAdditionalConfigurationItem(ticketId, ciId);
+        if (linkId === null) {
+          throw new Error(`Configuration item ${ciId} is not an additional configuration item on ticket ${ticketId}, so nothing was removed. Call autotask_list_ticket_additional_configuration_items to see the current list (the primary one is the ticket's configurationItemID and is changed with autotask_update_ticket).`);
+        }
+        return { result: ciId, message: `Removed configuration item ${ciId} from ticket ${ticketId}'s additional configuration items` };
       }],
 
       ['autotask_get_project_note', async (a) => {

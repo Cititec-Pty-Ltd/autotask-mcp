@@ -43,6 +43,57 @@ const CONTRACT_SHELL_PROPERTIES = {
 
 const CONTRACT_SHELL_REQUIRED = ['companyID', 'contractName', 'contractType', 'contractCategory', 'startDate', 'endDate'];
 
+// Ticket filters shared by autotask_search_tickets and autotask_count_tickets,
+// so a count always means "how many rows that search would match".
+const TICKET_FILTER_PROPERTIES = {
+  searchTerm: {
+    type: 'string',
+    description: 'Search by ticket number prefix'
+  },
+  companyID: {
+    type: 'number',
+    description: 'Filter by company ID'
+  },
+  contactID: {
+    type: 'number',
+    description: 'Filter by primary contact ID — returns only tickets where contactID matches'
+  },
+  status: {
+    type: 'number',
+    description: 'Filter by ticket status ID (omit for all open tickets)'
+  },
+  priority: {
+    type: 'number',
+    description: 'Filter by ticket priority ID. Use autotask_list_ticket_priorities to discover valid IDs.'
+  },
+  queueID: {
+    type: 'number',
+    description: 'Filter by queue ID. Use autotask_list_queues to discover valid IDs.'
+  },
+  assignedResourceID: {
+    type: 'number',
+    description: 'Filter by assigned resource ID'
+  },
+  unassigned: {
+    type: 'boolean',
+    description: 'Set to true to find unassigned tickets'
+  },
+  createdAfter: {
+    type: 'string',
+    description: 'Filter tickets created on or after this date (ISO format, e.g. 2026-01-01)'
+  },
+  createdBefore: {
+    type: 'string',
+    description: 'Filter tickets created on or before this date (ISO format)'
+  },
+  lastActivityAfter: {
+    type: 'string',
+    description: 'Filter tickets with activity on or after this date (ISO format)'
+  }
+};
+
+const TICKET_ID_PROPERTY = { type: 'number', description: 'The ticket ID' };
+
 export const TOOL_DEFINITIONS: McpTool[] = [
   // Connection testing
   {
@@ -485,50 +536,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        searchTerm: {
-          type: 'string',
-          description: 'Search by ticket number prefix'
-        },
-        companyID: {
-          type: 'number',
-          description: 'Filter by company ID'
-        },
-        contactID: {
-          type: 'number',
-          description: 'Filter by primary contact ID — returns only tickets where contactID matches'
-        },
-        status: {
-          type: 'number',
-          description: 'Filter by ticket status ID (omit for all open tickets)'
-        },
-        priority: {
-          type: 'number',
-          description: 'Filter by ticket priority ID. Use autotask_list_ticket_priorities to discover valid IDs.'
-        },
-        queueID: {
-          type: 'number',
-          description: 'Filter by queue ID. Use autotask_list_queues to discover valid IDs.'
-        },
-        assignedResourceID: {
-          type: 'number',
-          description: 'Filter by assigned resource ID'
-        },
-        unassigned: {
-          type: 'boolean',
-          description: 'Set to true to find unassigned tickets'
-        },
-        createdAfter: {
-          type: 'string',
-          description: 'Filter tickets created on or after this date (ISO format, e.g. 2026-01-01)'
-        },
-        createdBefore: {
-          type: 'string',
-          description: 'Filter tickets created on or before this date (ISO format)'
-        },
-        lastActivityAfter: {
-          type: 'string',
-          description: 'Filter tickets with activity on or after this date (ISO format)'
-        },
+        ...TICKET_FILTER_PROPERTIES,
         page: {
           type: 'number',
           
@@ -541,6 +549,18 @@ export const TOOL_DEFINITIONS: McpTool[] = [
           maximum: 500
         }
       },
+      required: []
+    }
+  },
+  {
+    name: 'autotask_count_tickets',
+    description:
+      'Count tickets matching the same filters as autotask_search_tickets, without fetching them — use this for "how many" questions ' +
+      'instead of searching and counting rows (search stops at 500). Omitting status counts all tickets except Complete, the same as search.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { ...TICKET_FILTER_PROPERTIES },
       required: []
     }
   },
@@ -1446,6 +1466,154 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         }
       },
       required: ['ticketId', 'itemId']
+    }
+  },
+
+  // Checklist libraries (apply a saved checklist to a ticket)
+  {
+    name: 'autotask_search_checklist_libraries',
+    description: 'Find checklist libraries (saved checklists) by name, to get the checklistLibraryId for autotask_apply_ticket_checklist_library. Returns active libraries unless activeOnly is false — Autotask will not apply an inactive one.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Part of the library name (contains match)' },
+        activeOnly: { type: 'boolean', description: 'Only active libraries (default: true)' },
+        pageSize: { type: 'number', description: 'Max 500 (default 50)', minimum: 1, maximum: 500 }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'autotask_apply_ticket_checklist_library',
+    description:
+      'Add every item of a checklist library to a ticket\'s checklist. Items are appended after any existing checklist items. ' +
+      'Not idempotent: applying the same library twice adds the items twice, so check autotask_search_ticket_checklist_items first. ' +
+      'Find the library ID with autotask_search_checklist_libraries.',
+    annotations: {
+      title: 'Apply checklist library to ticket',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: TICKET_ID_PROPERTY,
+        checklistLibraryId: { type: 'number', description: 'The checklist library ID to apply' }
+      },
+      required: ['ticketId', 'checklistLibraryId']
+    }
+  },
+
+  // Ticket additional contacts (contacts beyond the ticket's primary contact)
+  {
+    name: 'autotask_list_ticket_additional_contacts',
+    description: 'List the additional contacts on a ticket (not the primary contact, which is the ticket\'s contactID). Each row has the link id, ticketID and contactID.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { ticketId: TICKET_ID_PROPERTY },
+      required: ['ticketId']
+    }
+  },
+  {
+    name: 'autotask_add_ticket_additional_contact',
+    description:
+      'Add a contact to a ticket\'s additional contacts. The contact must belong to the ticket\'s company, ' +
+      'and a ticket can have at most 30. Adding the ticket\'s primary contact clears the ticket\'s Contact field — ' +
+      'to change the primary contact use autotask_update_ticket instead.',
+    annotations: {
+      title: 'Add additional contact to ticket',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: TICKET_ID_PROPERTY,
+        contactId: { type: 'number', description: 'The contact ID to add (find it with autotask_search_contacts)' }
+      },
+      required: ['ticketId', 'contactId']
+    }
+  },
+  {
+    name: 'autotask_remove_ticket_additional_contact',
+    description:
+      'Remove a contact from a ticket\'s additional contacts. Pass the contact ID, not the link row ID. ' +
+      'The contact record itself is not deleted. Confirm with the user before invoking.',
+    annotations: {
+      title: 'Remove additional contact from ticket',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: TICKET_ID_PROPERTY,
+        contactId: { type: 'number', description: 'The contact ID to remove from the ticket' }
+      },
+      required: ['ticketId', 'contactId']
+    }
+  },
+
+  // Ticket additional configuration items (assets beyond the ticket's primary CI)
+  {
+    name: 'autotask_list_ticket_additional_configuration_items',
+    description: 'List the additional configuration items (assets) on a ticket (not the primary one, which is the ticket\'s configurationItemID). Each row has the link id, ticketID and configurationItemID.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { ticketId: TICKET_ID_PROPERTY },
+      required: ['ticketId']
+    }
+  },
+  {
+    name: 'autotask_add_ticket_additional_configuration_item',
+    description:
+      'Add a configuration item (asset) to a ticket\'s additional configuration items. The CI must be active, ' +
+      'belong to the ticket\'s company, and not already be on the ticket (as primary or additional); at most 100 per ticket. ' +
+      'To change the primary CI use autotask_update_ticket instead.',
+    annotations: {
+      title: 'Add additional configuration item to ticket',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: TICKET_ID_PROPERTY,
+        configurationItemId: { type: 'number', description: 'The configuration item ID to add (find it with autotask_search_configuration_items)' }
+      },
+      required: ['ticketId', 'configurationItemId']
+    }
+  },
+  {
+    name: 'autotask_remove_ticket_additional_configuration_item',
+    description:
+      'Remove a configuration item from a ticket\'s additional configuration items. Pass the configuration item ID, not the link row ID. ' +
+      'The configuration item itself is not deleted. Confirm with the user before invoking.',
+    annotations: {
+      title: 'Remove additional configuration item from ticket',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: TICKET_ID_PROPERTY,
+        configurationItemId: { type: 'number', description: 'The configuration item ID to remove from the ticket' }
+      },
+      required: ['ticketId', 'configurationItemId']
     }
   },
 
@@ -3543,8 +3711,8 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
     tools: ['autotask_search_contacts', 'autotask_create_contact']
   },
   tickets: {
-    description: 'Search, create, update tickets and manage ticket notes, attachments, charges, and audit history',
-    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history']
+    description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets',
+    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library']
   },
   projects: {
     description: 'Search and create projects, tasks, phases, and project notes',

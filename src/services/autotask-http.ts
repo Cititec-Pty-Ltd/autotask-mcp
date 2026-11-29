@@ -895,6 +895,25 @@ export class AutotaskHttpClient {
   }
 
   /**
+   * POST /{Entity}/query/count — the number of records matching `filter`,
+   * without fetching any rows. Autotask answers `{ queryCount: n }`. Like
+   * /query, an empty filter is rejected, so callers that want every row pass
+   * the `{op:'gte', field:'id', value:0}` sentinel.
+   */
+  async count(entity: string, filter: QueryFilter[]): Promise<number> {
+    const res = await this.request<{ queryCount?: number }>(
+      'POST',
+      `/${entity}/query/count`,
+      { filter }
+    );
+    const n = res?.queryCount;
+    if (typeof n !== 'number') {
+      throw new Error(`Autotask count ${entity}: response did not include queryCount`);
+    }
+    return n;
+  }
+
+  /**
    * POST /{Entity} — returns the created itemId.
    */
   async create(entity: string, body: any): Promise<number> {
