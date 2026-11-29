@@ -79,6 +79,8 @@ export interface AutotaskResource {
   title?: string;
   resourceType?: number;
   userType?: number;
+  /** The role Autotask uses when the resource is assigned a ticket without one. */
+  defaultServiceDeskRoleID?: number;
   [key: string]: any;
 }
 

@@ -981,8 +981,11 @@ export class AutotaskService {
   }
 
   /**
-   * The one roleID to use for a resource: their only active role, or the
-   * active role whose name matches `roleName`. Anything ambiguous is refused
+   * The one roleID to use for a resource: their only active role, the active
+   * role whose name matches `roleName`, or (with several roles and no name)
+   * their default Service Desk role (Resource.defaultServiceDeskRoleID), which
+   * is what the Autotask UI uses when a ticket is assigned without a role.
+   * Anything still ambiguous is refused
    * with the resource's roles spelled out (name and id), so the caller can
    * choose by name next time instead of guessing an id — Autotask answers a
    * wrong id with "Role does not exist or is invalid", which says nothing
@@ -1012,7 +1015,21 @@ export class AutotaskService {
       return roles[0].roleID;
     }
 
-    throw new Error(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose.`);
+    // Several roles and none named: the resource's default Service Desk role, when it is one of
+    // their active roles. A failed lookup falls through to the refusal below (never a guess).
+    try {
+      const resource = await this.getResource(resourceId);
+      const def = Number(resource?.defaultServiceDeskRoleID);
+      const match = roles.find(r => r.roleID === def);
+      if (match) {
+        this.logger.info(`Resource ${resourceId}: using their default Service Desk role ${match.roleName} (${match.roleID})`);
+        return match.roleID;
+      }
+    } catch (error) {
+      this.logger.warn(`Could not read resource ${resourceId}'s default Service Desk role:`, error);
+    }
+
+    throw new Error(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose (the resource has no default Service Desk role among them).`);
   }
 
   async searchResources(options: AutotaskQueryOptions = {}): Promise<AutotaskResource[]> {
