@@ -173,3 +173,60 @@ describe('note writes carry the ImpersonationResourceId header', () => {
     expect(headers).not.toHaveProperty('ImpersonationResourceId');
   });
 });
+
+describe('AUTOTASK_ACTING_USER_EMAIL (env mode: writes as the acting person)', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  function envMode(extra: Record<string, string>) {
+    process.env.AUTH_MODE = 'env';
+    process.env.AUTOTASK_USERNAME = 'api-user@example.com';
+    process.env.AUTOTASK_SECRET = 'secret';
+    process.env.AUTOTASK_INTEGRATION_CODE = 'CODE';
+    delete process.env.AUTOTASK_IMPERSONATION_RESOURCE_ID;
+    delete process.env.AUTOTASK_ACTING_USER_EMAIL;
+    Object.assign(process.env, extra);
+  }
+
+  it('carries the email through, lower-cased, when no resource ID is set', () => {
+    envMode({ AUTOTASK_ACTING_USER_EMAIL: '  Tech.Person@Example.com ' });
+    const merged = mergeWithMcpConfig(loadEnvironmentConfig());
+    expect(merged.autotask.actingUserEmail).toBe('tech.person@example.com');
+    expect(merged.autotask).not.toHaveProperty('impersonationResourceId');
+  });
+
+  it('lets an explicit resource ID win over the email', () => {
+    envMode({ AUTOTASK_ACTING_USER_EMAIL: 'tech@example.com', AUTOTASK_IMPERSONATION_RESOURCE_ID: '123' });
+    const merged = mergeWithMcpConfig(loadEnvironmentConfig());
+    expect(merged.autotask.impersonationResourceId).toBe(123);
+    expect(merged.autotask).not.toHaveProperty('actingUserEmail');
+  });
+
+  it('ignores a malformed email with a warning that does not echo it', () => {
+    const warn = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    envMode({ AUTOTASK_ACTING_USER_EMAIL: 'not-an-email<script>' });
+    const merged = mergeWithMcpConfig(loadEnvironmentConfig());
+    expect(merged.autotask).not.toHaveProperty('actingUserEmail');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('AUTOTASK_ACTING_USER_EMAIL'));
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('not-an-email');
+    warn.mockRestore();
+  });
+
+  it('is ignored in gateway mode (the acting user comes per request there)', () => {
+    const warn = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    envMode({ AUTH_MODE: 'gateway', AUTOTASK_ACTING_USER_EMAIL: 'tech@example.com' });
+    const env = loadEnvironmentConfig();
+    expect(env.autotask).not.toHaveProperty('actingUserEmail');
+    expect(mergeWithMcpConfig(env).autotask).not.toHaveProperty('actingUserEmail');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ignored in gateway mode'));
+    warn.mockRestore();
+  });
+
+  it('reaches the Autotask service config, so writes resolve the resource by email', () => {
+    envMode({ AUTOTASK_ACTING_USER_EMAIL: 'tech@example.com' });
+    const service = new AutotaskService(mergeWithMcpConfig(loadEnvironmentConfig()), logger);
+    expect((service as unknown as { config: McpServerConfig }).config.autotask.actingUserEmail).toBe('tech@example.com');
+  });
+});

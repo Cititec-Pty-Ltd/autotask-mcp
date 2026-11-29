@@ -40,6 +40,13 @@ export interface EnvironmentConfig {
     apiUrl?: string;
     /** Default Autotask resource to impersonate (AUTOTASK_IMPERSONATION_RESOURCE_ID). */
     impersonationResourceId?: number;
+    /**
+     * Env mode only (AUTOTASK_ACTING_USER_EMAIL): the person this process acts for. Writes are
+     * attributed to the single active Autotask resource with that email, best-effort (falls back
+     * to the API user), exactly as gateway-mode acting-user impersonation. An explicit
+     * impersonationResourceId wins.
+     */
+    actingUserEmail?: string;
     /** Queue for autotask_create_ticket when the caller omits queueID (AUTOTASK_DEFAULT_QUEUE_ID). */
     defaultQueueId?: number;
     /** Work type (billing code) for autotask_create_ticket when the caller omits billingCodeID (AUTOTASK_DEFAULT_BILLING_CODE_ID). */
@@ -232,6 +239,7 @@ export function loadEnvironmentConfig(): EnvironmentConfig {
     integrationCode?: string;
     apiUrl?: string;
     impersonationResourceId?: number;
+    actingUserEmail?: string;
     defaultQueueId?: number;
     defaultBillingCodeId?: number;
   } = {};
@@ -240,6 +248,19 @@ export function loadEnvironmentConfig(): EnvironmentConfig {
   if (creds.integrationCode) autotaskConfig.integrationCode = creds.integrationCode;
   if (creds.apiUrl) autotaskConfig.apiUrl = creds.apiUrl;
   if (creds.impersonationResourceId) autotaskConfig.impersonationResourceId = creds.impersonationResourceId;
+  // Acting user: env mode only. A host that starts one process per person (stdio) sets it so that
+  // person's writes are attributed to their own Autotask resource. In gateway mode the email comes
+  // per request (X-Conduit-Acting-User-Email, after S2S), never from the environment.
+  if (authMode === 'gateway') {
+    if (process.env.AUTOTASK_ACTING_USER_EMAIL?.trim()) {
+      stderrWarn.warn('AUTOTASK_ACTING_USER_EMAIL is ignored in gateway mode (the acting user comes per request).');
+    }
+  } else {
+    const actingUserEmail = parseActingUserEmail(process.env.AUTOTASK_ACTING_USER_EMAIL, {
+      warn: () => stderrWarn.warn('Ignoring malformed AUTOTASK_ACTING_USER_EMAIL'),
+    });
+    if (actingUserEmail !== undefined) autotaskConfig.actingUserEmail = actingUserEmail;
+  }
   // Env mode only: a queue ID belongs to one tenant. There a bad value is a
   // startup error. Gateway mode ignores the setting, so it is not parsed and a
   // typo in it cannot stop the server.
@@ -317,6 +338,10 @@ export function mergeWithMcpConfig(envConfig: EnvironmentConfig, mcpArgs?: Recor
     ) ?? envConfig.autotask.impersonationResourceId;
   if (impersonationResourceId !== undefined) {
     serverConfig.autotask.impersonationResourceId = impersonationResourceId;
+  } else if (envConfig.autotask.actingUserEmail) {
+    // An explicit resource ID wins; otherwise writes resolve the acting user's resource by email,
+    // lazily on the first write, and fall back to the API user (see impersonation-resolver).
+    serverConfig.autotask.actingUserEmail = envConfig.autotask.actingUserEmail;
   }
 
   return serverConfig;
