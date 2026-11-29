@@ -324,6 +324,7 @@ A per-request value builds a fresh service for that request only, so it never ca
 |---|---|---|
 | Explicit resource ID: `X-Impersonation-Resource-Id` header, or `AUTOTASK_IMPERSONATION_RESOURCE_ID` in env mode (see [Impersonation](#impersonation)) | Every call on that request or server | Strict: the call fails, and is never retried as the API user |
 | Acting-user email (`X-Conduit-Acting-User-Email`), when opted in with `X-Autotask-Impersonate-Acting-User: on` for the connection, or `AUTOTASK_IMPERSONATE_ACTING_USER=true` for every tenant | Writes only | Best-effort: falls back to the API user as described below |
+| Acting-user email from the environment: `AUTOTASK_ACTING_USER_EMAIL` (env mode only, ignored in gateway mode) | Writes only | Best-effort, as above. For a host that starts one process per person (for example over stdio), so each person's writes are attributed to their own resource. An explicit resource ID wins |
 | Neither | | Every call runs as the API user (the default) |
 
 **Opt-in:** this is off unless the sidecar runs with `AUTOTASK_IMPERSONATE_ACTING_USER=true` (or `1`) for every tenant, or the request carries `X-Autotask-Impersonate-Acting-User: on` (also `true`/`1`) for that connection. Conduit sets that header from the Autotask connection's "Post writes as the signed-in person" setting. Both are honored only after `X-Gateway-S2S` verifies. When off, the email header is ignored and writes run as the tenant's API user.
