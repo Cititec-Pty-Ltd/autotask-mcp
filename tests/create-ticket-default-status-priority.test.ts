@@ -87,7 +87,7 @@ const args = {
   companyID: 1,
   title: 'Printer offline',
   description: 'The printer is offline',
-  dueDateTime: '2026-12-01T05:00:00Z',
+  dueDateTime: '2099-12-01T05:00:00Z',
   queueID: 8,
 };
 
