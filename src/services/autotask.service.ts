@@ -71,6 +71,9 @@ export const MATCH_ALL: QueryFilter[] = [{ op: 'gte', field: 'id', value: 0 }];
 /** The furthest record a paged search may reach (page * pageSize): searches fetch and slice. */
 export const MAX_PAGED_RECORDS = 10_000;
 
+/** The most contracts a time-entry contractType filter expands to (one 'in' filter on contractID). */
+export const TIME_ENTRY_CONTRACT_TYPE_MAX = 500;
+
 /**
  * Push an `eq` filter only when `value` is not `undefined`. Replaces the
  * `if (options.X !== undefined) filters.push({ op: 'eq', field: 'X', value: options.X })`
@@ -3173,6 +3176,31 @@ export class AutotaskService {
 
       if ((options as any).billable !== undefined) {
         filters.push({ op: 'eq', field: 'isNonBillable', value: !(options as any).billable });
+      }
+
+      const o = options as any;
+      if (o.contractId !== undefined && o.contractId !== null) {
+        filters.push({ op: 'eq', field: 'contractID', value: o.contractId });
+      }
+      if (o.noContract === true) {
+        if (o.contractId !== undefined || o.contractType !== undefined) {
+          throw new Error('noContract cannot be combined with contractId or contractType (an entry has at most one contract).');
+        }
+        filters.push({ op: 'notExist', field: 'contractID' });
+      }
+      if (o.contractType !== undefined && o.contractType !== null) {
+        // TimeEntries has no contract type: find that type's contracts, then filter on their IDs.
+        const contracts = await http.query<{ id: number }>(
+          'Contracts', [{ op: 'eq', field: 'contractType', value: o.contractType }],
+          { maxRecords: TIME_ENTRY_CONTRACT_TYPE_MAX + 1 });
+        if (contracts.length > TIME_ENTRY_CONTRACT_TYPE_MAX) {
+          throw new Error(`More than ${TIME_ENTRY_CONTRACT_TYPE_MAX} contracts have type ${o.contractType}; filter by contractId or a company's contracts instead.`);
+        }
+        if (contracts.length === 0) {
+          this.logger.info(`No contracts of type ${o.contractType}, so no time entries`);
+          return [];
+        }
+        filters.push({ op: 'in', field: 'contractID', value: contracts.map(c => c.id) });
       }
 
       const { items } = await this.queryPage<AutotaskTimeEntry>(
