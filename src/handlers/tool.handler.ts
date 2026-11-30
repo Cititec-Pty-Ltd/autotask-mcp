@@ -2267,6 +2267,9 @@ export class AutotaskToolHandler {
           billable: a.billable,
           dateWorkedAfter: a.dateWorkedAfter,
           dateWorkedBefore: a.dateWorkedBefore,
+          contractId: a.contractId,
+          noContract: a.noContract,
+          contractType: a.contractType,
           page: a.page,
           pageSize: a.pageSize
         } as any);
