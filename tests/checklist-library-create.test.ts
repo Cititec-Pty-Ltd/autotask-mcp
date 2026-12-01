@@ -128,7 +128,7 @@ describe('autotask_create_checklist_library', () => {
       `POST ${BASE}/ChecklistLibraries/77/ChecklistItems`,
       `POST ${BASE}/ChecklistLibraries/77/ChecklistItems`,
     ]);
-    expect(body(fetchMock, 0).filter).toEqual([{ op: 'contains', field: 'name', value: 'FortiGate hardening' }]);
+    expect(body(fetchMock, 0).filter).toEqual([{ op: 'eq', field: 'name', value: 'FortiGate hardening' }]);
     expect(body(fetchMock, 1)).toEqual({ name: 'FortiGate hardening', description: 'Admin access', entityType: 2, isActive: true });
     expect(body(fetchMock, 2)).toEqual({ checklistLibraryID: 77, itemName: 'Back up the config', isImportant: true });
     expect(body(fetchMock, 3)).toEqual({ checklistLibraryID: 77, itemName: 'Telnet disabled' });

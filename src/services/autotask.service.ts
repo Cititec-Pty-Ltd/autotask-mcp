@@ -2054,6 +2054,15 @@ export class AutotaskService {
   }
 
   /**
+   * Checklist libraries (active or not) whose name equals `name`. An exact `eq` query, so no
+   * page cap can hide a match; Autotask compares strings without regard to case.
+   */
+  async findChecklistLibrariesByName(name: string): Promise<AutotaskChecklistLibrary[]> {
+    const http = await this.ensureClient();
+    return http.query<AutotaskChecklistLibrary>('ChecklistLibraries', [{ op: 'eq', field: 'name', value: name }], { maxRecords: 500 });
+  }
+
+  /**
    * POST /ChecklistLibraries. entityType: 0 task and ticket, 1 task, 2 ticket.
    */
   async createChecklistLibrary(library: {

@@ -1946,7 +1946,7 @@ export class AutotaskToolHandler {
         if (entityType === undefined) throw new Error('appliesTo must be "ticket", "task" or "both".');
         if (a.isActive !== undefined && typeof a.isActive !== 'boolean') throw new Error('isActive must be true or false.');
         const items = checklistLibraryItems(a.items);
-        const existing = await s.searchChecklistLibraries({ name, activeOnly: false, pageSize: 500 });
+        const existing = await s.findChecklistLibrariesByName(name);
         const same = existing.find(l => typeof l.name === 'string' && l.name.trim().toLowerCase() === name.toLowerCase());
         if (same) {
           throw new Error(
