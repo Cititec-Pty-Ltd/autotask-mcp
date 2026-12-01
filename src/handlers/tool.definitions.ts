@@ -94,6 +94,24 @@ const TICKET_FILTER_PROPERTIES = {
 
 const TICKET_ID_PROPERTY = { type: 'number', description: 'The ticket ID' };
 
+/** Most items one checklist library call takes. */
+export const CHECKLIST_LIBRARY_MAX_ITEMS = 50;
+
+const CHECKLIST_LIBRARY_ITEMS_PROPERTY = {
+  type: 'array',
+  minItems: 1,
+  maxItems: CHECKLIST_LIBRARY_MAX_ITEMS,
+  description: 'The items, in the order they should appear',
+  items: {
+    type: 'object',
+    properties: {
+      itemName: { type: 'string', description: 'The item text' },
+      isImportant: { type: 'boolean', description: 'Mark the item Important (default: false)' },
+    },
+    required: ['itemName'],
+  },
+};
+
 export const TOOL_DEFINITIONS: McpTool[] = [
   // Connection testing
   {
@@ -1470,6 +1488,62 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
 
   // Checklist libraries (apply a saved checklist to a ticket)
+  {
+    name: 'autotask_create_checklist_library',
+    description:
+      'Create a checklist library (a saved checklist that can then be applied to tickets with ' +
+      'autotask_apply_ticket_checklist_library) and add its items, in order. ' +
+      `Takes 1 to ${CHECKLIST_LIBRARY_MAX_ITEMS} items per call. ` +
+      'Refused before anything is sent if an argument is invalid or a library with the same name ' +
+      '(any case, active or not) already exists. Libraries are company-wide Autotask settings and need ' +
+      'admin rights for checklist libraries. If an item fails after the library is created, the error ' +
+      'gives the library ID and how many items were added; add the rest with autotask_add_checklist_library_items.',
+    annotations: {
+      title: 'Create checklist library',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Library name (must not match an existing library)' },
+        description: { type: 'string', description: 'Optional description' },
+        appliesTo: {
+          type: 'string',
+          enum: ['ticket', 'task', 'both'],
+          description: 'What the library can be applied to (default: ticket)',
+        },
+        isActive: { type: 'boolean', description: 'Active, so it can be applied (default: true)' },
+        items: CHECKLIST_LIBRARY_ITEMS_PROPERTY,
+      },
+      required: ['name', 'items'],
+    },
+  },
+  {
+    name: 'autotask_add_checklist_library_items',
+    description:
+      'Add items, in order, to the end of an existing checklist library. ' +
+      `Takes 1 to ${CHECKLIST_LIBRARY_MAX_ITEMS} items per call. Not idempotent: adding the same items twice ` +
+      'adds them twice. Find the library ID with autotask_search_checklist_libraries. Tickets the library ' +
+      'was already applied to are not changed.',
+    annotations: {
+      title: 'Add checklist library items',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        checklistLibraryId: { type: 'number', description: 'The checklist library ID' },
+        items: CHECKLIST_LIBRARY_ITEMS_PROPERTY,
+      },
+      required: ['checklistLibraryId', 'items'],
+    },
+  },
   {
     name: 'autotask_search_checklist_libraries',
     description: 'Find checklist libraries (saved checklists) by name, to get the checklistLibraryId for autotask_apply_ticket_checklist_library. Returns active libraries unless activeOnly is false — Autotask will not apply an inactive one.',
@@ -3724,7 +3798,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets',
-    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library']
+    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items']
   },
   projects: {
     description: 'Search and create projects, tasks, phases, and project notes',
