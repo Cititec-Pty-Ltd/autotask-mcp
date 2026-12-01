@@ -163,6 +163,9 @@ describe('autotask_create_checklist_library', () => {
     [{ name: 'X', items: [{ itemName: 'ok', isImportant: 'yes' }] }, /items\[0\]\.isImportant must be true or false/],
     [{ name: 'X', appliesTo: 'project', items: ITEMS }, /appliesTo must be/],
     [{ name: 'X', isActive: 'yes', items: ITEMS }, /isActive must be true or false/],
+    [{ name: 'N'.repeat(101), items: ITEMS }, /name must be at most 100 characters/],
+    [{ name: 'X', description: 'D'.repeat(501), items: ITEMS }, /description must be at most 500 characters/],
+    [{ name: 'X', items: [{ itemName: 'ok' }, { itemName: 'I'.repeat(601) }] }, /items\[1\]\.itemName must be at most 600 characters/],
   ])('invalid arguments %j are refused before any call', async (args, message) => {
     const fetchMock = mockFetch();
     const result = await handler().callTool('autotask_create_checklist_library', args as any);

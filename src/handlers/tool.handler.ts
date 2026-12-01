@@ -152,6 +152,10 @@ function requireId(args: Record<string, any>, field: string, hint: string): numb
 }
 
 const CHECKLIST_LIBRARY_ENTITY_TYPES: Record<string, number> = { both: 0, task: 1, ticket: 2 };
+// Autotask field lengths (ChecklistLibraries.name / description, ChecklistLibraryChecklistItems.itemName).
+const CHECKLIST_LIBRARY_NAME_MAX = 100;
+const CHECKLIST_LIBRARY_DESCRIPTION_MAX = 500;
+const CHECKLIST_ITEM_NAME_MAX = 600;
 
 /** Validated checklist library items, or throws before anything is sent. */
 function checklistLibraryItems(raw: unknown): Array<{ itemName: string; isImportant?: boolean }> {
@@ -161,6 +165,9 @@ function checklistLibraryItems(raw: unknown): Array<{ itemName: string; isImport
   return raw.map((item, i) => {
     if (!item || typeof item !== 'object' || typeof item.itemName !== 'string' || item.itemName.trim() === '') {
       throw new Error(`items[${i}].itemName is required and must be a non-empty string.`);
+    }
+    if (item.itemName.trim().length > CHECKLIST_ITEM_NAME_MAX) {
+      throw new Error(`items[${i}].itemName must be at most ${CHECKLIST_ITEM_NAME_MAX} characters (Autotask's limit).`);
     }
     if (item.isImportant !== undefined && typeof item.isImportant !== 'boolean') {
       throw new Error(`items[${i}].isImportant must be true or false.`);
@@ -1939,8 +1946,12 @@ export class AutotaskToolHandler {
           throw new Error('name is required and must be a non-empty string.');
         }
         const name = a.name.trim();
+        if (name.length > CHECKLIST_LIBRARY_NAME_MAX) throw new Error(`name must be at most ${CHECKLIST_LIBRARY_NAME_MAX} characters (Autotask's limit).`);
         if (a.description !== undefined && typeof a.description !== 'string') {
           throw new Error('description must be a string.');
+        }
+        if (typeof a.description === 'string' && a.description.length > CHECKLIST_LIBRARY_DESCRIPTION_MAX) {
+          throw new Error(`description must be at most ${CHECKLIST_LIBRARY_DESCRIPTION_MAX} characters (Autotask's limit).`);
         }
         const entityType = CHECKLIST_LIBRARY_ENTITY_TYPES[a.appliesTo ?? 'ticket'];
         if (entityType === undefined) throw new Error('appliesTo must be "ticket", "task" or "both".');
