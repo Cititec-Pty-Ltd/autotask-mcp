@@ -2054,6 +2054,41 @@ export class AutotaskService {
   }
 
   /**
+   * POST /ChecklistLibraries. entityType: 0 task and ticket, 1 task, 2 ticket.
+   */
+  async createChecklistLibrary(library: {
+    name: string;
+    description?: string;
+    entityType: number;
+    isActive: boolean;
+  }): Promise<number> {
+    const http = await this.ensureClient();
+    const body: Record<string, unknown> = {
+      name: library.name,
+      entityType: library.entityType,
+      isActive: library.isActive,
+    };
+    if (library.description !== undefined) body.description = library.description;
+    const id = await http.create('ChecklistLibraries', body);
+    this.logger.info(`Created checklist library ${id}`);
+    return id;
+  }
+
+  /**
+   * POST /ChecklistLibraries/{id}/ChecklistItems (ChecklistLibraryChecklistItems is a
+   * child of ChecklistLibraries). Without a position Autotask adds the item at the end.
+   */
+  async addChecklistLibraryItem(
+    checklistLibraryId: number,
+    item: { itemName: string; isImportant?: boolean }
+  ): Promise<number> {
+    const http = await this.ensureClient();
+    const body: Record<string, unknown> = { checklistLibraryID: checklistLibraryId, itemName: item.itemName };
+    if (item.isImportant !== undefined) body.isImportant = item.isImportant;
+    return http.childCreate('ChecklistLibraries', checklistLibraryId, 'ChecklistItems', body);
+  }
+
+  /**
    * POST /Tickets/{ticketId}/ChecklistLibraries — TicketChecklistLibraries is
    * create-only (no query/update/delete). Autotask appends every item of the
    * library to the end of the ticket's checklist; applying the same library

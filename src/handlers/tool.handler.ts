@@ -9,7 +9,7 @@ import { Logger } from '../utils/logger.js';
 import { formatCompactResponse, detectEntityType, COMPACT_SEARCH_TOOLS } from '../utils/response.formatter.js';
 import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
-import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
+import { TOOL_DEFINITIONS, TOOL_CATEGORIES, CHECKLIST_LIBRARY_MAX_ITEMS } from './tool.definitions.js';
 import { buildTicketCard, fetchRecentTicketNotes, type RecentTicketNotes, type TicketCard } from './card.builder.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
@@ -149,6 +149,54 @@ function requireId(args: Record<string, any>, field: string, hint: string): numb
     throw new Error(`${field} must be a positive integer ID (got ${JSON.stringify(value)}). ${hint}`);
   }
   return value;
+}
+
+const CHECKLIST_LIBRARY_ENTITY_TYPES: Record<string, number> = { both: 0, task: 1, ticket: 2 };
+
+/** Validated checklist library items, or throws before anything is sent. */
+function checklistLibraryItems(raw: unknown): Array<{ itemName: string; isImportant?: boolean }> {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > CHECKLIST_LIBRARY_MAX_ITEMS) {
+    throw new Error(`items must be a list of 1 to ${CHECKLIST_LIBRARY_MAX_ITEMS} items.`);
+  }
+  return raw.map((item, i) => {
+    if (!item || typeof item !== 'object' || typeof item.itemName !== 'string' || item.itemName.trim() === '') {
+      throw new Error(`items[${i}].itemName is required and must be a non-empty string.`);
+    }
+    if (item.isImportant !== undefined && typeof item.isImportant !== 'boolean') {
+      throw new Error(`items[${i}].isImportant must be true or false.`);
+    }
+    return item.isImportant === undefined
+      ? { itemName: item.itemName.trim() }
+      : { itemName: item.itemName.trim(), isImportant: item.isImportant };
+  });
+}
+
+/**
+ * Adds the items in order. On a failure the error says how many were added before it
+ * (the earlier ones stay), so the rest can be added with autotask_add_checklist_library_items.
+ * A rate-limit error keeps its type, so callTool() still returns its typed envelope.
+ */
+async function addLibraryItems(
+  s: AutotaskService,
+  libraryId: number,
+  items: Array<{ itemName: string; isImportant?: boolean }>,
+  what: string
+): Promise<void> {
+  for (let i = 0; i < items.length; i++) {
+    try {
+      await s.addChecklistLibraryItem(libraryId, items[i]);
+    } catch (e) {
+      const prefix =
+        `${what}: ${i} of ${items.length} item(s) added; item ${i + 1} ("${items[i].itemName}") failed, ` +
+        `and the remaining ${items.length - i} were not sent. Add them with autotask_add_checklist_library_items ` +
+        `(checklistLibraryId ${libraryId}). `;
+      if (e instanceof Error) {
+        e.message = prefix + e.message;
+        throw e;
+      }
+      throw new Error(prefix + String(e), { cause: e });
+    }
+  }
 }
 
 /**
@@ -1885,6 +1933,47 @@ export class AutotaskToolHandler {
       ['autotask_search_checklist_libraries', async (a) => {
         const r = await s.searchChecklistLibraries({ name: a.name, activeOnly: a.activeOnly, pageSize: a.pageSize });
         return { result: r, message: `Found ${r.length} checklist libraries` };
+      }],
+      ['autotask_create_checklist_library', async (a) => {
+        if (typeof a.name !== 'string' || a.name.trim() === '') {
+          throw new Error('name is required and must be a non-empty string.');
+        }
+        const name = a.name.trim();
+        if (a.description !== undefined && typeof a.description !== 'string') {
+          throw new Error('description must be a string.');
+        }
+        const entityType = CHECKLIST_LIBRARY_ENTITY_TYPES[a.appliesTo ?? 'ticket'];
+        if (entityType === undefined) throw new Error('appliesTo must be "ticket", "task" or "both".');
+        if (a.isActive !== undefined && typeof a.isActive !== 'boolean') throw new Error('isActive must be true or false.');
+        const items = checklistLibraryItems(a.items);
+        const existing = await s.searchChecklistLibraries({ name, activeOnly: false, pageSize: 500 });
+        const same = existing.find(l => typeof l.name === 'string' && l.name.trim().toLowerCase() === name.toLowerCase());
+        if (same) {
+          throw new Error(
+            `A checklist library named "${same.name}" already exists (ID ${same.id}${same.isActive === false ? ', inactive' : ''}). ` +
+            'Nothing was created. Add items to it with autotask_add_checklist_library_items, or pick another name.'
+          );
+        }
+        let libraryId: number;
+        try {
+          libraryId = await s.createChecklistLibrary({ name, description: a.description, entityType, isActive: a.isActive ?? true });
+        } catch (e) {
+          withVendorHint(e, 'Creating a checklist library needs admin rights for checklist libraries in the API user\'s security level.');
+        }
+        await addLibraryItems(s, libraryId!, items, `Created checklist library ${libraryId!}`);
+        return {
+          result: libraryId!,
+          message: `Created checklist library ${libraryId!} "${name}" with ${items.length} item(s). Apply it with autotask_apply_ticket_checklist_library.`,
+        };
+      }],
+      ['autotask_add_checklist_library_items', async (a) => {
+        const libraryId = requireId(a, 'checklistLibraryId', 'Find it with autotask_search_checklist_libraries.');
+        const items = checklistLibraryItems(a.items);
+        await addLibraryItems(s, libraryId, items, `Checklist library ${libraryId}`);
+        return {
+          result: libraryId,
+          message: `Added ${items.length} item(s) to checklist library ${libraryId}.`,
+        };
       }],
       ['autotask_apply_ticket_checklist_library', async (a) => {
         const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
