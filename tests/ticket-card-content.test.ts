@@ -106,6 +106,15 @@ describe('fetchTicketTimeEntries', () => {
     });
   });
 
+  test('500 or more entries are flagged partial (count and hours are lower bounds)', async () => {
+    const full = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, hoursWorked: 1, dateWorked: '2026-11-01T00:00:00Z', summaryNotes: 'x' }));
+    const service = { searchTimeEntries: jest.fn(async () => full) };
+    const result = await fetchTicketTimeEntries(1, service as never, logger);
+    expect(result).toMatchObject({ count: 500, totalHours: 500, partial: true });
+    expect((await fetchTicketTimeEntries(1, { searchTimeEntries: jest.fn(async () => TIME) } as never, logger)).partial)
+      .toBeUndefined();
+  });
+
   test('a failed lookup is unavailable, not none', async () => {
     const service = { searchTimeEntries: jest.fn(async () => { throw Object.assign(new Error('boom'), { status: 503 }); }) };
     const result = await fetchTicketTimeEntries(1, service as never, logger);
@@ -184,6 +193,11 @@ describe('formatTicketDetailsText', () => {
     const text = formatTicketDetailsText(data, null, { notes: [], hidden: 3 }, { entries: [], count: 0, totalHours: 0 });
     expect(text).toContain('Recent notes: none from people; 3 workflow-rule and other system notes left out');
     expect(text).toContain('Time entries: none');
+  });
+
+  test('partial time entries are reported as lower bounds', () => {
+    const text = formatTicketDetailsText(data, null, { notes: [] }, { entries: [], count: 500, totalHours: 612.5, partial: true });
+    expect(text).toContain('Time entries (at least 500, at least 612.5 h in total; only the first 500 Autotask returned were read');
   });
 
   test('time entries unavailable is said, with the status', () => {

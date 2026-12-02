@@ -2845,7 +2845,9 @@ export function formatTicketDetailsText(
       const shown = timeEntries.entries.length < timeEntries.count
         ? `, newest ${timeEntries.entries.length} shown`
         : '';
-      lines.push('', `Time entries (${timeEntries.count}, ${timeEntries.totalHours} h in total${shown}):`);
+      lines.push('', timeEntries.partial
+        ? `Time entries (at least ${timeEntries.count}, at least ${timeEntries.totalHours} h in total; only the first ${timeEntries.count} Autotask returned were read, so newer entries may be missing; use autotask_search_time_entries with page for the rest):`
+        : `Time entries (${timeEntries.count}, ${timeEntries.totalHours} h in total${shown}):`);
       for (const e of timeEntries.entries) {
         const who = join([e.dateWorked ? String(e.dateWorked).slice(0, 10) : undefined, e.resource, `${e.hoursWorked} h`]);
         lines.push(`- ${who}: ${e.summary || '(no summary)'}`);

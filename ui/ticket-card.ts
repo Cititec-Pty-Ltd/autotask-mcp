@@ -57,6 +57,7 @@ interface TicketCard {
   timeEntries?: CardTimeEntry[];
   timeEntryCount?: number;
   timeEntriesUnavailable?: boolean;
+  timeEntriesPartial?: boolean;
   noteDefaults?: { noteType: number; publish: number };
 }
 
@@ -175,10 +176,13 @@ function textSection(heading: string, text: string | undefined): HTMLElement | n
 
 function hoursField(t: TicketCard): HTMLElement | null {
   if (t.hoursWorked == null && t.estimatedHours == null) return null;
-  const worked = t.hoursWorked ?? 0;
-  const label = t.estimatedHours != null
-    ? `${fmtHours(worked)} of ${fmtHours(t.estimatedHours)}`
-    : fmtHours(worked);
+  // Logged hours unknown (lookup failed): show only the estimate, no bar.
+  if (t.hoursWorked == null) {
+    return field("Hours", `Logged unknown · est. ${fmtHours(t.estimatedHours!)}`);
+  }
+  const worked = t.hoursWorked;
+  const logged = `${t.timeEntriesPartial ? "at least " : ""}${fmtHours(worked)}`;
+  const label = t.estimatedHours != null ? `${logged} of ${fmtHours(t.estimatedHours)}` : logged;
   const f = field("Hours", label)!;
   if (t.estimatedHours != null && t.estimatedHours > 0) {
     const fill = el("div", "hours__fill");
@@ -195,8 +199,10 @@ function timeSection(t: TicketCard): HTMLElement {
   }
   const entries = t.timeEntries ?? [];
   const count = t.timeEntryCount ?? entries.length;
-  const shown = entries.length < count ? `, newest ${entries.length}` : "";
-  const section = el("div", "section", el("div", "notes__h", `Time entries (${count}${shown})`));
+  const heading = t.timeEntriesPartial
+    ? `Time entries (${count}+, some may be missing)`
+    : `Time entries (${count}${entries.length < count ? `, newest ${entries.length}` : ""})`;
+  const section = el("div", "section", el("div", "notes__h", heading));
   if (entries.length === 0) section.append(el("div", "notes__hidden", "No time logged yet."));
   for (const e of entries) section.append(entryEl(e));
   return section;

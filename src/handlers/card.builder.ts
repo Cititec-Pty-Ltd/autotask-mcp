@@ -98,6 +98,8 @@ export interface TicketCard {
   timeEntryCount?: number;
   /** The time entries could not be read (not the same as none). */
   timeEntriesUnavailable?: boolean;
+  /** More time entries than were read: count and hoursWorked are lower bounds. */
+  timeEntriesPartial?: boolean;
   noteDefaults?: { noteType: number; publish: number };
 }
 
@@ -215,6 +217,7 @@ export async function buildTicketCard(
     card.timeEntries = time.entries;
     card.timeEntryCount = time.count;
     card.hoursWorked = time.totalHours;
+    if (time.partial) card.timeEntriesPartial = true;
   }
 
   const noteDefaults = await resolveNoteDefaults(picklists, logger);
@@ -244,6 +247,11 @@ export interface TicketTimeEntries {
   count: number;
   totalHours: number;
   unavailable?: { status?: number };
+  /**
+   * The ticket has more time entries than were read (CARD_TIME_ENTRY_FETCH):
+   * count and totalHours are lower bounds and newer entries may be missing.
+   */
+  partial?: boolean;
 }
 
 /**
@@ -350,7 +358,9 @@ export async function fetchTicketTimeEntries(
       }
       entries.push(entry);
     }
-    return { entries, count: all.length, totalHours };
+    const result: TicketTimeEntries = { entries, count: all.length, totalHours };
+    if (all.length >= CARD_TIME_ENTRY_FETCH) result.partial = true;
+    return result;
   } catch (error) {
     const status = vendorStatus(error);
     logger.warn(
