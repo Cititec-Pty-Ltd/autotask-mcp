@@ -1487,6 +1487,43 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
 
+  // Finish a ticket in one write: time entry, then status (and assignment)
+  {
+    name: 'autotask_complete_ticket',
+    description:
+      'Finish a ticket in one step: log a time entry on it (the summary is the customer-visible ' +
+      'write-up, so no separate note is needed), then set the ticket to Complete (or the status given). ' +
+      'If the ticket has no assigned resource, it is assigned to the person who logged the time, in the ' +
+      'time entry\'s role (set assignIfUnassigned false to leave it). For a note with no time, use ' +
+      'autotask_create_ticket_note instead. Not idempotent: running it twice logs the time twice. If the ' +
+      'time entry is created but the ticket update fails, the error gives the time entry ID; then change ' +
+      'the status with autotask_update_ticket, not this tool.',
+    annotations: {
+      title: 'Complete ticket (time entry and status)',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: TICKET_ID_PROPERTY,
+        hoursWorked: { type: 'number', description: 'Hours worked, above 0 and at most 24 (e.g. 0.25 for 15 minutes)' },
+        dateWorked: { type: 'string', description: 'Date worked, YYYY-MM-DD' },
+        summaryNotes: { type: 'string', description: 'What was done. Customer-visible: it is the time entry summary' },
+        internalNotes: { type: 'string', description: 'Staff-only notes on the time entry (optional)' },
+        resourceID: { type: 'number', description: 'Who did the work (resource ID). Give this or resourceName' },
+        resourceName: { type: 'string', description: 'Who did the work, by name (e.g. "Will Spence"). Give this or resourceID' },
+        roleID: { type: 'number', description: 'Role for the time entry; must be one of the resource\'s roles (optional)' },
+        roleName: { type: 'string', description: 'Role by name instead of roleID (optional)' },
+        status: { type: 'number', description: 'Ticket status to set (default: Complete). Use autotask_list_ticket_statuses for IDs' },
+        resolution: { type: 'string', description: 'Ticket resolution text (optional)' },
+        assignIfUnassigned: { type: 'boolean', description: 'Assign an unassigned ticket to the person who logged the time (default: true)' },
+      },
+      required: ['ticketId', 'hoursWorked', 'dateWorked', 'summaryNotes'],
+    },
+  },
   // Checklist libraries (apply a saved checklist to a ticket)
   {
     name: 'autotask_create_checklist_library',
@@ -3798,7 +3835,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets',
-    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items']
+    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
   },
   projects: {
     description: 'Search and create projects, tasks, phases, and project notes',
