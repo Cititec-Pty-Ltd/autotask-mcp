@@ -1285,6 +1285,19 @@ export class AutotaskToolHandler {
    * resource's own roles, so a ticket assigned to a colleague contributes
    * nothing. Everything else resolves from the resource's active roles.
    */
+  /** The Complete status ID: the active status labelled "Complete", else 5 (Autotask's system Complete). */
+  private async completeStatusId(): Promise<number> {
+    try {
+      const values = await this.picklistCache.getPicklistValues('Tickets', 'status');
+      const match = values.find(v => String(v.label).trim().toLowerCase() === 'complete');
+      const id = match ? Number(match.value) : NaN;
+      if (Number.isInteger(id) && id > 0) return id;
+    } catch (error) {
+      this.logger.warn(`Ticket status picklist lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return 5;
+  }
+
   private async resolveTimeEntryRoleID(a: Record<string, any>): Promise<number> {
     const kind: 'Ticket' | 'Task' = a.taskID ? 'Task' : 'Ticket';
     const parent = await this.loadParent(kind, a.taskID ?? a.ticketID);
@@ -1538,6 +1551,84 @@ export class AutotaskToolHandler {
           result: ticketId,
           message: `Updated ticket ${ticketNumber ?? ticketId} (ID ${ticketId}). ${plan.lines.join(' ')}`,
           extra: { changes },
+        };
+      }],
+      ['autotask_complete_ticket', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        if (typeof a.hoursWorked !== 'number' || !Number.isFinite(a.hoursWorked) || a.hoursWorked <= 0 || a.hoursWorked > 24) {
+          throw new Error('hoursWorked must be a number above 0 and at most 24.');
+        }
+        if (typeof a.dateWorked !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.dateWorked) || Number.isNaN(Date.parse(a.dateWorked))) {
+          throw new Error('dateWorked must be a date as YYYY-MM-DD.');
+        }
+        if (typeof a.summaryNotes !== 'string' || a.summaryNotes.trim() === '') {
+          throw new Error('summaryNotes is required: what was done (the customer-visible time entry summary).');
+        }
+        for (const field of ['internalNotes', 'resolution', 'resourceName', 'roleName'] as const) {
+          if (a[field] !== undefined && typeof a[field] !== 'string') throw new Error(`${field} must be a string.`);
+        }
+        if (a.assignIfUnassigned !== undefined && typeof a.assignIfUnassigned !== 'boolean') {
+          throw new Error('assignIfUnassigned must be true or false.');
+        }
+        if (a.status !== undefined) requireId(a, 'status', 'Use autotask_list_ticket_statuses for status IDs.');
+        if (a.roleID !== undefined) requireId(a, 'roleID', 'Use autotask_search_resource_roles for role IDs.');
+        if (a.resourceID === undefined && !a.resourceName) {
+          throw new Error('Give resourceID or resourceName: who did the work.');
+        }
+        let resourceID: number;
+        if (a.resourceID !== undefined) {
+          resourceID = requireId(a, 'resourceID', 'Use autotask_search_resources for resource IDs.');
+        } else {
+          const resource = await s.resolveResourceByName(a.resourceName);
+          if (!resource) throw new Error(`No resource found matching "${a.resourceName}"`);
+          resourceID = resource.id;
+        }
+        const ticket = await s.getTicket(ticketId);
+        if (!ticket) throw new Error(`No ticket found with ID ${ticketId}.`);
+        const status = a.status ?? await this.completeStatusId();
+        const roleID: number = a.roleID
+          ?? (a.roleName
+            ? await s.resolveRoleForResource(resourceID, a.roleName)
+            : await this.resolveTimeEntryRoleID({ ticketID: ticketId, resourceID }));
+
+        const entry: Record<string, unknown> = {
+          ticketID: ticketId,
+          resourceID,
+          roleID,
+          dateWorked: a.dateWorked,
+          hoursWorked: a.hoursWorked,
+          summaryNotes: a.summaryNotes.trim(),
+        };
+        if (a.internalNotes) entry.internalNotes = a.internalNotes;
+        const timeEntryId = await s.createTimeEntry(entry as any);
+
+        const update: Record<string, unknown> = { status };
+        const assign = ticket.assignedResourceID == null && a.assignIfUnassigned !== false;
+        if (assign) {
+          update.assignedResourceID = resourceID;
+          update.assignedResourceRoleID = roleID;
+        }
+        if (a.resolution) update.resolution = a.resolution;
+        const label = ticket.ticketNumber ?? String(ticketId);
+        try {
+          await s.updateTicket(ticketId, update as any);
+        } catch (e) {
+          const prefix =
+            `Time entry ${timeEntryId} (${a.hoursWorked} h) was created on ticket ${label}, but the ticket update failed, ` +
+            'so its status and assignment are unchanged. Do not run autotask_complete_ticket again (it would log the time twice); ' +
+            'set the status with autotask_update_ticket. ';
+          if (e instanceof Error) {
+            e.message = prefix + e.message;
+            throw e;
+          }
+          throw new Error(prefix + String(e), { cause: e });
+        }
+        return {
+          result: timeEntryId,
+          message:
+            `Logged ${a.hoursWorked} h on ticket ${label} (time entry ${timeEntryId})` +
+            (assign ? `, assigned it to resource ${resourceID} (role ${roleID})` : '') +
+            ` and set its status to ${status}${a.resolution ? ' with a resolution' : ''}.`,
         };
       }],
       ['autotask_merge_ticket', async (a) => {
