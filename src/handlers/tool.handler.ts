@@ -151,6 +151,54 @@ function requireId(args: Record<string, any>, field: string, hint: string): numb
   return value;
 }
 
+/**
+ * Start and end for autotask_complete_ticket's time entry: Autotask refuses a Service-ticket
+ * time entry without both ("TimeEntries for Service tickets require a start and stop time").
+ * Both given: checked (end after start). One given: the other is hoursWorked away. Neither:
+ * ends now and starts hoursWorked earlier, but only when dateWorked is today (UTC, or the day
+ * either side to allow for time zones); for another day the caller must give the times.
+ */
+export function completeTicketTimes(
+  start: unknown,
+  end: unknown,
+  hours: number,
+  dateWorked: string,
+  now: Date
+): { start: string; end: string } {
+  const parse = (v: unknown, field: string): number | undefined => {
+    if (v === undefined || v === null) return undefined;
+    // A time with no zone would be read in the server's own zone, so a Z or an offset is required.
+    if (typeof v !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v)
+      || Number.isNaN(Date.parse(v))) {
+      throw new Error(`${field} must be an ISO 8601 date-time with Z or an offset, e.g. 2026-12-02T05:25:00Z or 2026-12-02T16:25:00+11:00.`);
+    }
+    return Date.parse(v);
+  };
+  const ms = Math.round(hours * 3600 * 1000);
+  let s = parse(start, 'startDateTime');
+  let e = parse(end, 'endDateTime');
+  if (s === undefined && e === undefined) {
+    const day = Date.parse(`${dateWorked}T00:00:00Z`);
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    if (Math.abs(day - today) > 24 * 3600 * 1000) {
+      throw new Error(
+        `dateWorked ${dateWorked} is not today, so give startDateTime and endDateTime ` +
+        '(Autotask needs both on a Service-ticket time entry).'
+      );
+    }
+    e = now.getTime();
+    s = e - ms;
+  } else if (s === undefined) {
+    s = e! - ms;
+  } else if (e === undefined) {
+    e = s + ms;
+  }
+  if (e! <= s!) throw new Error('endDateTime must be after startDateTime.');
+  const iso = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return { start: iso(s!), end: iso(e!) };
+}
+
 const CHECKLIST_LIBRARY_ENTITY_TYPES: Record<string, number> = { both: 0, task: 1, ticket: 2 };
 // Autotask field lengths (ChecklistLibraries.name / description, ChecklistLibraryChecklistItems.itemName).
 const CHECKLIST_LIBRARY_NAME_MAX = 100;
@@ -1285,6 +1333,11 @@ export class AutotaskToolHandler {
    * resource's own roles, so a ticket assigned to a colleague contributes
    * nothing. Everything else resolves from the resource's active roles.
    */
+  /** The current time; a method so tests can fix it. */
+  now(): Date {
+    return new Date();
+  }
+
   /** The Complete status ID: the active status labelled "Complete", else 5 (Autotask's system Complete). */
   private async completeStatusId(): Promise<number> {
     try {
@@ -1572,6 +1625,7 @@ export class AutotaskToolHandler {
         }
         if (a.status !== undefined) requireId(a, 'status', 'Use autotask_list_ticket_statuses for status IDs.');
         if (a.roleID !== undefined) requireId(a, 'roleID', 'Use autotask_search_resource_roles for role IDs.');
+        const times = completeTicketTimes(a.startDateTime, a.endDateTime, a.hoursWorked, a.dateWorked, this.now());
         if (a.resourceID === undefined && (typeof a.resourceName !== 'string' || a.resourceName.trim() === '')) {
           throw new Error('Give resourceID or resourceName: who did the work.');
         }
@@ -1596,6 +1650,8 @@ export class AutotaskToolHandler {
           resourceID,
           roleID,
           dateWorked: a.dateWorked,
+          startDateTime: times.start,
+          endDateTime: times.end,
           hoursWorked: a.hoursWorked,
           summaryNotes: a.summaryNotes.trim(),
         };

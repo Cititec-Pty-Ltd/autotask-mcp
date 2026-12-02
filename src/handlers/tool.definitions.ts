@@ -1511,6 +1511,11 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         ticketId: TICKET_ID_PROPERTY,
         hoursWorked: { type: 'number', description: 'Hours worked, above 0 and at most 24 (e.g. 0.25 for 15 minutes)' },
         dateWorked: { type: 'string', description: 'Date worked, YYYY-MM-DD' },
+        startDateTime: {
+          type: 'string',
+          description: 'Start of the work, ISO 8601 with Z or an offset (e.g. 2026-12-02T05:25:00Z or 2026-12-02T16:25:00+11:00). Autotask needs a start and end on Service tickets: when both are left out they are set to end now and start hoursWorked earlier (only when dateWorked is today); when one is given the other is worked out from hoursWorked',
+        },
+        endDateTime: { type: 'string', description: 'End of the work, ISO 8601. See startDateTime' },
         summaryNotes: { type: 'string', description: 'What was done. Customer-visible: it is the time entry summary' },
         internalNotes: { type: 'string', description: 'Staff-only notes on the time entry (optional)' },
         resourceID: { type: 'number', description: 'Who did the work (resource ID). Give this or resourceName' },
