@@ -8,7 +8,7 @@ jest.mock('autotask-node', () => ({
   }
 }));
 
-import { AutotaskToolHandler } from '../src/handlers/tool.handler';
+import { AutotaskToolHandler, completeTicketTimes } from '../src/handlers/tool.handler';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from '../src/handlers/tool.definitions';
 import { AutotaskService } from '../src/services/autotask.service';
 import { Logger } from '../src/utils/logger';
@@ -84,7 +84,12 @@ const ARGS = {
 
 const writes = (calls: Call[]) => calls.filter(c => c.method !== 'GET' && !c.path.endsWith('/query'));
 
-beforeEach(() => _resetZoneUrlCache());
+const NOW = new Date('2026-12-02T05:40:00Z');
+
+beforeEach(() => {
+  _resetZoneUrlCache();
+  jest.spyOn(AutotaskToolHandler.prototype, 'now').mockReturnValue(NOW);
+});
 afterEach(() => jest.restoreAllMocks());
 
 describe('autotask_complete_ticket definition', () => {
@@ -106,6 +111,7 @@ describe('autotask_complete_ticket', () => {
     expect(w.map(c => `${c.method} ${c.path}`)).toEqual(['POST /TimeEntries', 'PATCH /Tickets']);
     expect(w[0].body).toEqual({
       ticketID: 1001, resourceID: 29682886, roleID: 7, dateWorked: '2026-12-02', hoursWorked: 0.25,
+      startDateTime: '2026-12-02T05:25:00Z', endDateTime: '2026-12-02T05:40:00Z',
       summaryNotes: 'Gave Kirsty full access to the mailbox.', internalNotes: 'HR matter',
     });
     expect(w[1].body).toEqual({ id: 1001, status: 5, assignedResourceID: 29682886, assignedResourceRoleID: 7 });
@@ -154,11 +160,35 @@ describe('autotask_complete_ticket', () => {
     [{ status: 'Complete' }, /status must be a positive integer/],
     [{ assignIfUnassigned: 'no' }, /assignIfUnassigned must be true or false/],
     [{ internalNotes: 5 }, /internalNotes must be a string/],
+    [{ dateWorked: '2026-11-20' }, /dateWorked 2026-11-20 is not today, so give startDateTime and endDateTime/],
+    [{ startDateTime: 'yesterday' }, /startDateTime must be an ISO 8601 date-time/],
+    [{ startDateTime: '2026-12-02T05:40:00Z', endDateTime: '2026-12-02T05:00:00Z' }, /endDateTime must be after startDateTime/],
   ])('invalid %j is refused before any request', async (bad, message) => {
     const spy = jest.spyOn(global, 'fetch' as any);
     const result = await handler().callTool('autotask_complete_ticket', { ...ARGS, ...bad });
     expect(result.isError).toBe(true);
     expect(parse(result).error).toMatch(message);
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('completeTicketTimes', () => {
+  test('neither given: ends now and starts hoursWorked earlier', () => {
+    expect(completeTicketTimes(undefined, undefined, 0.25, '2026-12-02', NOW))
+      .toEqual({ start: '2026-12-02T05:25:00Z', end: '2026-12-02T05:40:00Z' });
+  });
+  test('a dateWorked one day either side of today (time zones) is still today', () => {
+    expect(() => completeTicketTimes(undefined, undefined, 1, '2026-12-03', NOW)).not.toThrow();
+    expect(() => completeTicketTimes(undefined, undefined, 1, '2026-12-01', NOW)).not.toThrow();
+  });
+  test('one given: the other is hoursWorked away', () => {
+    expect(completeTicketTimes('2026-11-20T01:00:00Z', undefined, 1.5, '2026-11-20', NOW))
+      .toEqual({ start: '2026-11-20T01:00:00Z', end: '2026-11-20T02:30:00Z' });
+    expect(completeTicketTimes(undefined, '2026-11-20T02:30:00Z', 1.5, '2026-11-20', NOW))
+      .toEqual({ start: '2026-11-20T01:00:00Z', end: '2026-11-20T02:30:00Z' });
+  });
+  test('both given: kept as they are', () => {
+    expect(completeTicketTimes('2026-11-20T01:00:00+11:00', '2026-11-20T01:20:00+11:00', 0.25, '2026-11-20', NOW))
+      .toEqual({ start: '2026-11-19T14:00:00Z', end: '2026-11-19T14:20:00Z' });
   });
 });
