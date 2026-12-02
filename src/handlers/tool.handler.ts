@@ -1572,14 +1572,14 @@ export class AutotaskToolHandler {
         }
         if (a.status !== undefined) requireId(a, 'status', 'Use autotask_list_ticket_statuses for status IDs.');
         if (a.roleID !== undefined) requireId(a, 'roleID', 'Use autotask_search_resource_roles for role IDs.');
-        if (a.resourceID === undefined && !a.resourceName) {
+        if (a.resourceID === undefined && (typeof a.resourceName !== 'string' || a.resourceName.trim() === '')) {
           throw new Error('Give resourceID or resourceName: who did the work.');
         }
         let resourceID: number;
         if (a.resourceID !== undefined) {
           resourceID = requireId(a, 'resourceID', 'Use autotask_search_resources for resource IDs.');
         } else {
-          const resource = await s.resolveResourceByName(a.resourceName);
+          const resource = await s.resolveResourceByName(a.resourceName.trim());
           if (!resource) throw new Error(`No resource found matching "${a.resourceName}"`);
           resourceID = resource.id;
         }

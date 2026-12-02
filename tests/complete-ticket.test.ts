@@ -150,6 +150,7 @@ describe('autotask_complete_ticket', () => {
     [{ dateWorked: '2/12/2026' }, /dateWorked must be a date as YYYY-MM-DD/],
     [{ summaryNotes: '  ' }, /summaryNotes is required/],
     [{ resourceID: undefined }, /Give resourceID or resourceName/],
+    [{ resourceID: undefined, resourceName: '   ' }, /Give resourceID or resourceName/],
     [{ status: 'Complete' }, /status must be a positive integer/],
     [{ assignIfUnassigned: 'no' }, /assignIfUnassigned must be true or false/],
     [{ internalNotes: 5 }, /internalNotes must be a string/],
