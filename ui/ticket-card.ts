@@ -46,8 +46,35 @@ interface TicketCard {
   createDate?: string;
   dueDateTime?: string;
   estimatedHours?: number;
-  notes: Array<{ title?: string; description: string }>;
+  contact?: string;
+  description?: string;
+  resolution?: string;
+  completedDate?: string;
+  contract?: string;
+  hoursWorked?: number;
+  notes: CardNote[];
+  hiddenNotes?: number;
+  timeEntries?: CardTimeEntry[];
+  timeEntryCount?: number;
+  timeEntriesUnavailable?: boolean;
+  timeEntriesPartial?: boolean;
   noteDefaults?: { noteType: number; publish: number };
+}
+
+/** Mirror of CardNote in src/handlers/card.builder.ts — keep in sync. */
+interface CardNote {
+  title?: string;
+  description: string;
+  createdAt?: string;
+  author?: string;
+}
+
+/** Mirror of CardTimeEntry in src/handlers/card.builder.ts — keep in sync. */
+interface CardTimeEntry {
+  dateWorked?: string;
+  resource?: string;
+  hoursWorked: number;
+  summary: string;
 }
 
 const brand: Brand = window.__BRAND__ ?? {};
@@ -104,13 +131,81 @@ function badge(text: string | undefined, cls: string): HTMLElement | null {
   return text ? el("span", `badge ${cls}`, text) : null;
 }
 
-function noteEl(n: { title?: string; description: string }): HTMLElement {
+function fmtDay(iso: string): string {
+  // dateWorked is a date at midnight UTC: show the calendar day, not a local time.
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function fmtHours(h: number): string {
+  return `${Math.round(h * 100) / 100} h`;
+}
+
+function noteEl(n: CardNote): HTMLElement {
+  const meta = [n.createdAt ? fmtDate(n.createdAt) : "", n.author ?? ""].filter(Boolean).join(" · ");
   return el(
     "div",
     "note",
-    n.title ? el("span", "note__title", `${n.title}: `) : null,
-    n.description,
+    meta ? el("span", "note__meta", meta) : null,
+    el(
+      "div",
+      "note__text",
+      n.title ? el("span", "note__title", `${n.title}: `) : null,
+      n.description,
+    ),
   );
+}
+
+function entryEl(e: CardTimeEntry): HTMLElement {
+  const meta = [e.dateWorked ? fmtDay(e.dateWorked) : "", e.resource ?? "", fmtHours(e.hoursWorked)]
+    .filter(Boolean)
+    .join(" · ");
+  return el(
+    "div",
+    "entry",
+    el("span", "note__meta", meta),
+    el("div", "note__text", e.summary || "(no summary)"),
+  );
+}
+
+function textSection(heading: string, text: string | undefined): HTMLElement | null {
+  if (!text) return null;
+  return el("div", "section", el("div", "notes__h", heading), el("div", "desc__text", text));
+}
+
+function hoursField(t: TicketCard): HTMLElement | null {
+  if (t.hoursWorked == null && t.estimatedHours == null) return null;
+  // Logged hours unknown (lookup failed): show only the estimate, no bar.
+  if (t.hoursWorked == null) {
+    return field("Hours", `Logged unknown · est. ${fmtHours(t.estimatedHours!)}`);
+  }
+  const worked = t.hoursWorked;
+  const logged = `${t.timeEntriesPartial ? "at least " : ""}${fmtHours(worked)}`;
+  const label = t.estimatedHours != null ? `${logged} of ${fmtHours(t.estimatedHours)}` : logged;
+  const f = field("Hours", label)!;
+  if (t.estimatedHours != null && t.estimatedHours > 0) {
+    const fill = el("div", "hours__fill");
+    fill.style.width = `${Math.min(100, Math.round((worked / t.estimatedHours) * 100))}%`;
+    f.append(el("div", "hours", fill));
+  }
+  return f;
+}
+
+function timeSection(t: TicketCard): HTMLElement {
+  if (t.timeEntriesUnavailable) {
+    return el("div", "section", el("div", "notes__h", "Time entries"),
+      el("div", "notes__hidden", "Couldn't read the time entries."));
+  }
+  const entries = t.timeEntries ?? [];
+  const count = t.timeEntryCount ?? entries.length;
+  const heading = t.timeEntriesPartial
+    ? `Time entries (${count}+, some may be missing)`
+    : `Time entries (${count}${entries.length < count ? `, newest ${entries.length}` : ""})`;
+  const section = el("div", "section", el("div", "notes__h", heading));
+  if (entries.length === 0) section.append(el("div", "notes__hidden", "No time logged yet."));
+  for (const e of entries) section.append(entryEl(e));
+  return section;
 }
 
 function render(t: TicketCard): void {
@@ -128,8 +223,14 @@ function render(t: TicketCard): void {
   }
   if (brandName) brandId.append(el("span", "brand", brandName));
 
-  const notesSection = el("div", "notes", el("div", "notes__h", `Notes (${t.notes.length})`));
+  const notesSection = el("div", "notes", el("div", "notes__h", `Recent notes (${t.notes.length})`));
+  if (t.notes.length === 0) notesSection.append(el("div", "notes__hidden", "No notes from people yet."));
   for (const n of t.notes) notesSection.append(noteEl(n));
+  if (t.hiddenNotes) {
+    notesSection.append(
+      el("div", "notes__hidden", `${t.hiddenNotes} automatic workflow and system note${t.hiddenNotes === 1 ? "" : "s"} hidden`),
+    );
+  }
 
   if (t.noteDefaults) {
     const input = document.createElement("input");
@@ -158,7 +259,8 @@ function render(t: TicketCard): void {
         });
         // The note tool returns the created note ID, not the ticket — append
         // optimistically and re-render.
-        current.notes = [...current.notes, { description }];
+        // Newest first, like the notes the server sends.
+        current.notes = [{ description, createdAt: new Date().toISOString() }, ...current.notes];
         render(current);
       } catch {
         btn.disabled = false;
@@ -182,12 +284,18 @@ function render(t: TicketCard): void {
       "div",
       "grid",
       field("Company", t.company),
+      field("Contact", t.contact),
       field("Assigned", t.assignedTo ?? "Unassigned"),
       field("Queue", t.queue, true),
       field("Created", t.createDate && fmtDate(t.createDate)),
       field("Due", t.dueDateTime && fmtDate(t.dueDateTime)),
-      field("Est. hours", t.estimatedHours != null ? String(t.estimatedHours) : undefined),
+      field("Completed", t.completedDate && fmtDate(t.completedDate)),
+      field("Contract", t.contract),
+      hoursField(t),
     ),
+    textSection("Description", t.description),
+    textSection("Resolution", t.resolution),
+    timeSection(t),
     notesSection,
   );
 

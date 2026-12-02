@@ -10,7 +10,14 @@ import { formatCompactResponse, detectEntityType, COMPACT_SEARCH_TOOLS } from '.
 import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES, CHECKLIST_LIBRARY_MAX_ITEMS } from './tool.definitions.js';
-import { buildTicketCard, fetchRecentTicketNotes, type RecentTicketNotes, type TicketCard } from './card.builder.js';
+import {
+  buildTicketCard,
+  fetchRecentTicketNotes,
+  fetchTicketTimeEntries,
+  type RecentTicketNotes,
+  type TicketCard,
+  type TicketTimeEntries,
+} from './card.builder.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { TicketOps, TicketOpsError, mergeReport, type TicketChangePlan } from './ticket-move.js';
@@ -2676,14 +2683,21 @@ export class AutotaskToolHandler {
           // so the text must carry the ticket itself (description, linked CI,
           // dates, people, notes), whether or not a card could be built.
           // Notes are fetched once here and shared with the card.
-          const recentNotes: RecentTicketNotes = typeof data.id === 'number'
-            ? await fetchRecentTicketNotes(data.id, this.autotaskService, this.logger)
-            : { notes: [] };
-          const card = await buildTicketCard(data, this.picklistCache, this.autotaskService, this.logger, recentNotes);
+          // Time entries likewise: read once, shared by the text and the card.
+          const resolveName = async (resourceId: number) =>
+            (await this.getMappingService()).getResourceName(resourceId);
+          const [recentNotes, timeEntries]: [RecentTicketNotes, TicketTimeEntries] = typeof data.id === 'number'
+            ? await Promise.all([
+              fetchRecentTicketNotes(data.id, this.autotaskService, this.logger, resolveName),
+              fetchTicketTimeEntries(data.id, this.autotaskService, this.logger, resolveName),
+            ])
+            : [{ notes: [] }, { entries: [], count: 0, totalHours: 0 }];
+          const card = await buildTicketCard(
+            data, this.picklistCache, this.autotaskService, this.logger, recentNotes, timeEntries, resolveName);
           if (card) data._card = card;
           this.logger.debug(`Successfully executed tool: ${name}`);
           return {
-            content: [{ type: 'text', text: formatTicketDetailsText(data, card, recentNotes) }],
+            content: [{ type: 'text', text: formatTicketDetailsText(data, card, recentNotes, timeEntries) }],
             structuredContent: { message, data },
           };
         }
@@ -2751,6 +2765,7 @@ export function formatTicketDetailsText(
   data: Record<string, any>,
   card: TicketCard | null,
   recentNotes: RecentTicketNotes = { notes: card?.notes ?? [] },
+  timeEntries?: TicketTimeEntries,
 ): string {
   const notes = recentNotes.notes;
   const lines: string[] = [];
@@ -2820,17 +2835,44 @@ export function formatTicketDetailsText(
     lines.push('', 'Custom fields (UDFs): none with values');
   }
 
+  if (timeEntries) {
+    if (timeEntries.unavailable) {
+      const status = timeEntries.unavailable.status;
+      lines.push('', `Time entries: unavailable (the Autotask time entries lookup failed${status !== undefined ? ` with HTTP ${status}` : ''}; the ticket may still have time logged)`);
+    } else if (timeEntries.count === 0) {
+      lines.push('', 'Time entries: none');
+    } else {
+      const shown = timeEntries.entries.length < timeEntries.count
+        ? `, newest ${timeEntries.entries.length} shown`
+        : '';
+      lines.push('', timeEntries.partial
+        ? `Time entries (at least ${timeEntries.count}, at least ${timeEntries.totalHours} h in total; only the first ${timeEntries.count} Autotask returned were read, so newer entries may be missing; use autotask_search_time_entries with page for the rest):`
+        : `Time entries (${timeEntries.count}, ${timeEntries.totalHours} h in total${shown}):`);
+      for (const e of timeEntries.entries) {
+        const who = join([e.dateWorked ? String(e.dateWorked).slice(0, 10) : undefined, e.resource, `${e.hoursWorked} h`]);
+        lines.push(`- ${who}: ${e.summary || '(no summary)'}`);
+      }
+    }
+  }
+
+  const hiddenNote = recentNotes.hidden
+    ? `; ${recentNotes.hidden} workflow-rule and other system notes left out, autotask_search_ticket_notes lists every note`
+    : '';
   if (notes.length > 0) {
-    lines.push('', `Recent notes (${notes.length}, newest Autotask returned):`);
+    lines.push('', `Recent notes (${notes.length}, newest first${hiddenNote}):`);
     for (const note of notes) {
-      lines.push(`- ${note.title ? `${note.title}: ` : ''}${note.description}`);
+      const by = join([note.createdAt, note.author]);
+      lines.push(`- ${by ? `[${by}] ` : ''}${note.title ? `${note.title}: ` : ''}${note.description}`);
     }
   } else if (recentNotes.unavailable) {
     // A failed fetch is not "no notes": say so, with the vendor status.
     const status = recentNotes.unavailable.status;
     lines.push('', `Recent notes: unavailable (the Autotask notes lookup failed${status !== undefined ? ` with HTTP ${status}` : ''}; the ticket may still have notes)`);
   } else {
-    lines.push('', 'Recent notes: none');
+    lines.push('', `Recent notes: none${hiddenNote ? ` from people${hiddenNote}` : ''}`);
+  }
+  if (recentNotes.partial) {
+    lines.push('(The ticket has more notes than were read, so newer notes may be missing; use autotask_search_ticket_notes.)');
   }
 
   const { _card: _omit, ...record } = data;
