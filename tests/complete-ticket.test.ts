@@ -162,6 +162,8 @@ describe('autotask_complete_ticket', () => {
     [{ internalNotes: 5 }, /internalNotes must be a string/],
     [{ dateWorked: '2026-11-20' }, /dateWorked 2026-11-20 is not today, so give startDateTime and endDateTime/],
     [{ startDateTime: 'yesterday' }, /startDateTime must be an ISO 8601 date-time/],
+    [{ startDateTime: '2026-12-02T05:25:00' }, /startDateTime must be an ISO 8601 date-time with Z or an offset/],
+    [{ endDateTime: '2026-12-02' }, /endDateTime must be an ISO 8601 date-time with Z or an offset/],
     [{ startDateTime: '2026-12-02T05:40:00Z', endDateTime: '2026-12-02T05:00:00Z' }, /endDateTime must be after startDateTime/],
   ])('invalid %j is refused before any request', async (bad, message) => {
     const spy = jest.spyOn(global, 'fetch' as any);

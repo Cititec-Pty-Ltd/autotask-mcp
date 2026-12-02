@@ -167,8 +167,11 @@ export function completeTicketTimes(
 ): { start: string; end: string } {
   const parse = (v: unknown, field: string): number | undefined => {
     if (v === undefined || v === null) return undefined;
-    if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) {
-      throw new Error(`${field} must be an ISO 8601 date-time, e.g. 2026-12-02T05:25:00Z.`);
+    // A time with no zone would be read in the server's own zone, so a Z or an offset is required.
+    if (typeof v !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v)
+      || Number.isNaN(Date.parse(v))) {
+      throw new Error(`${field} must be an ISO 8601 date-time with Z or an offset, e.g. 2026-12-02T05:25:00Z or 2026-12-02T16:25:00+11:00.`);
     }
     return Date.parse(v);
   };
