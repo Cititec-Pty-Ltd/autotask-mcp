@@ -57,7 +57,6 @@
     "@semantic-release/github": "^12.0.10",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.4",
-    "autotask-node": "npm:@wyre-technology/autotask-node@^2.3.0",
     "dotenv": "^18.0.5",
     "eslint": "^10.11.0",
     "globals": "^17.13.0",

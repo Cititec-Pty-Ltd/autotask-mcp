@@ -2,12 +2,6 @@
 // by contract (contractId, noContract, contractType), so "unapproved time on T&M contracts or no
 // contract" no longer needs one lookup per entry.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AutotaskService, TIME_ENTRY_CONTRACT_TYPE_MAX } from '../src/services/autotask.service';
 import { formatCompactResponse } from '../src/utils/response.formatter';
 import { Logger } from '../src/utils/logger';

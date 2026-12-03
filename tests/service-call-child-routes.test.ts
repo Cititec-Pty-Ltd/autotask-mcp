@@ -3,12 +3,6 @@
 // routes. The flat POST /ServiceCallTickets returned an IIS HTML 404, so linking
 // a ticket to a service call (and assigning a tech) could never succeed.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AutotaskService } from '../src/services/autotask.service';
 import { Logger } from '../src/utils/logger';
 import type { McpServerConfig } from '../src/types/mcp';

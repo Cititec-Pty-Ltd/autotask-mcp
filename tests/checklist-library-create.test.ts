@@ -1,12 +1,6 @@
 // Creating checklist libraries and adding their items: routes, bodies, the duplicate-name
 // check, argument checks before any call, and the partial-failure message. fetch is mocked.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AutotaskService } from '../src/services/autotask.service';
 import { AutotaskToolHandler } from '../src/handlers/tool.handler';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES, CHECKLIST_LIBRARY_MAX_ITEMS } from '../src/handlers/tool.definitions';

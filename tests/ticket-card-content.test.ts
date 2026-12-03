@@ -2,12 +2,6 @@
 // newest notes come first, and the card (and the model-facing text) carries the
 // description, contact, resolution, contract and the ticket's time entries.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API')),
-  },
-}));
-
 import {
   buildTicketCard,
   fetchRecentTicketNotes,
