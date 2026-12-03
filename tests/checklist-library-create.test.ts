@@ -80,6 +80,9 @@ const ITEMS = [
   { itemName: 'Two-factor on every admin', isImportant: false },
 ];
 
+// What Autotask returns when the API user's security level cannot use checklist libraries.
+const PERMISSION_500 = { errors: ['The logged in Resource does not have the adequate permissions to query this entity type.'] };
+
 describe('checklist library tool definitions', () => {
   const byName = new Map(TOOL_DEFINITIONS.map(t => [t.name, t]));
 
@@ -168,6 +171,54 @@ describe('autotask_create_checklist_library', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  test('request shape matches the ChecklistLibraries field info: only writable fields, no nulls, no wrapper', async () => {
+    const fetchMock = mockFetch(okResponse({ items: [] }), okResponse({ itemId: 5 }), okResponse({ itemId: 1 }));
+    await handler().callTool('autotask_create_checklist_library', { name: 'Shape', items: [{ itemName: 'x' }] });
+
+    const sent = body(fetchMock, 1);
+    // entityType picklist: 0 Task and Ticket, 1 Task, 2 Ticket. id is read-only and never sent.
+    expect(sent).toEqual({ name: 'Shape', entityType: 2, isActive: true });
+    expect(Object.values(sent)).not.toContain(null);
+    expect(typeof sent.entityType).toBe('number');
+    expect(typeof sent.isActive).toBe('boolean');
+    // Items go separately to the parent-scoped child route, never inside the library body.
+    expect(routes(fetchMock)[2]).toBe(`POST ${BASE}/ChecklistLibraries/5/ChecklistItems`);
+  });
+
+  test('a permission 500 on the duplicate-name check says nothing was created and names the permission', async () => {
+    const fetchMock = mockFetch(errorResponse(500, PERMISSION_500));
+    const result = await handler().callTool('autotask_create_checklist_library', { name: 'FortiGate hardening', items: ITEMS });
+
+    expect(result.isError).toBe(true);
+    const error = parse(result).error as string;
+    expect(error).toContain('HTTP 500: The logged in Resource does not have the adequate permissions');
+    expect(error).toContain('Nothing was created: the duplicate-name check failed before the create was sent.');
+    expect(error).toContain('Application-wide (Shared) Features');
+    expect(routes(fetchMock)).toEqual([`POST ${BASE}/ChecklistLibraries/query`]);
+  });
+
+  test('a create failure carries Autotask\'s error and the fields sent, without credentials', async () => {
+    mockFetch(okResponse({ items: [] }), errorResponse(500, { errors: ['Something went wrong'] }));
+    const result = await handler().callTool('autotask_create_checklist_library', {
+      name: 'FortiGate hardening', description: 'Admin access', appliesTo: 'both', items: ITEMS,
+    });
+
+    expect(result.isError).toBe(true);
+    const error = parse(result).error as string;
+    expect(error).toContain('POST /ChecklistLibraries failed: HTTP 500: Something went wrong');
+    expect(error).toContain(
+      'Sent POST /ChecklistLibraries with {"name":"FortiGate hardening","entityType":0,"isActive":true,"description":"(12 chars)"}'
+    );
+    expect(error).not.toContain('secret');
+    expect(error).not.toContain('integration-code');
+  });
+
+  test('a permission 500 on the create names the permission', async () => {
+    mockFetch(okResponse({ items: [] }), errorResponse(500, PERMISSION_500));
+    const result = await handler().callTool('autotask_create_checklist_library', { name: 'X', items: ITEMS });
+    expect(parse(result).error).toContain('Application-wide (Shared) Features');
+  });
+
   test('an item failure says how many were added and how to add the rest', async () => {
     const fetchMock = mockFetch(
       okResponse({ items: [] }),
@@ -201,11 +252,32 @@ describe('autotask_add_checklist_library_items', () => {
     expect(parse(result).message).toContain('Added 2 item(s)');
   });
 
+  test('a permission 500 on an item names the permission', async () => {
+    mockFetch(errorResponse(500, PERMISSION_500));
+    const result = await handler().callTool('autotask_add_checklist_library_items', { checklistLibraryId: 77, items: ITEMS });
+    expect(parse(result).error).toMatch(/0 of 3 item\(s\) added.*Application-wide \(Shared\) Features/);
+  });
+
   test('a non-integer library ID is refused before any call', async () => {
     const fetchMock = mockFetch();
     const result = await handler().callTool('autotask_add_checklist_library_items', { checklistLibraryId: '77', items: ITEMS });
     expect(result.isError).toBe(true);
     expect(parse(result).error).toMatch(/checklistLibraryId must be a positive integer/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('autotask_search_checklist_libraries', () => {
+  test('a permission 500 names the security-level permission', async () => {
+    mockFetch(errorResponse(500, PERMISSION_500));
+    const result = await handler().callTool('autotask_search_checklist_libraries', {});
+    expect(result.isError).toBe(true);
+    expect(parse(result).error).toMatch(/adequate permissions.*Application-wide \(Shared\) Features/);
+  });
+
+  test('any other error passes through unchanged', async () => {
+    mockFetch(errorResponse(500, { errors: ['Something went wrong'] }));
+    const result = await handler().callTool('autotask_search_checklist_libraries', {});
+    expect(parse(result).error).toMatch(/HTTP 500: Something went wrong$/);
   });
 });
