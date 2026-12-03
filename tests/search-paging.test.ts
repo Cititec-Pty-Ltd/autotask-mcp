@@ -2,12 +2,6 @@
 // searchTasks did: the others always returned the first pageSize rows, so "page 2" of time
 // entries was page 1 again (a caller paging unapproved time saw the same 500 rows every time).
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AutotaskService, MAX_PAGED_RECORDS } from '../src/services/autotask.service';
 import { Logger } from '../src/utils/logger';
 import type { McpServerConfig } from '../src/types/mcp';

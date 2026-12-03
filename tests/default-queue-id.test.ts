@@ -3,12 +3,6 @@
 // is a startup error (never silently ignored), and gateway mode ignores it
 // because a queue ID belongs to one tenant.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { TOOL_DEFINITIONS } from '../src/handlers/tool.definitions';
 import { AutotaskToolHandler } from '../src/handlers/tool.handler';

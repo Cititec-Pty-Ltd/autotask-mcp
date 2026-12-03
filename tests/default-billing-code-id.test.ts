@@ -5,12 +5,6 @@
 // it because a billing code ID belongs to one tenant. Also covers the
 // read-only autotask_list_billing_codes tool used to find the ID.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from '../src/handlers/tool.definitions';
 import { AutotaskToolHandler } from '../src/handlers/tool.handler';

@@ -6,6 +6,10 @@ Workflow defaults (commits, changelog, memory) come from the global `~/.claude/C
 ## Learnings
 <!-- Record non-obvious discoveries as dated entries: "## Learnings - YYYY-MM-DD" -->
 
+## Learnings - 2026-12-04
+
+- Autotask answers a ChecklistLibraries call the API user's security level may not make with **HTTP 500** (not 403): "The logged in Resource does not have the adequate permissions to query this entity type". `autotask_create_checklist_library` runs a duplicate-name query first, so that 500 surfaces before any write. The request shape was checked against live field info (entityType picklist 0 Task and Ticket, 1 Task, 2 Ticket); the fix is the security level (Admin > Features & Settings > Application-wide (Shared) Features plus checklist permissions), not the body.
+
 ## Learnings - 2026-10-11
 
 - Autotask HTTP 429 is two limits. A body that mentions both "thread" and "threshold" is the concurrent-thread gate (rejected before the request is processed) and must not arm `rateLimitCooldowns` (`DEFAULT_RETRY_AFTER_SECONDS = 60`). The hourly "API threshold" 429 is the one that arms it. `AUTOTASK_MAX_INFLIGHT` (default 3) queues inside `request()`. `rawRequest()` must pass the relative path into `request()` — an absolute URL skips the 401 stale-zone retry.

@@ -212,6 +212,26 @@ const CHECKLIST_LIBRARY_NAME_MAX = 100;
 const CHECKLIST_LIBRARY_DESCRIPTION_MAX = 500;
 const CHECKLIST_ITEM_NAME_MAX = 600;
 
+/**
+ * Autotask answers a checklist-library call the API user's security level may not make with
+ * HTTP 500 "The logged in Resource does not have the adequate permissions to query this entity
+ * type" (seen live on POST /ChecklistLibraries/query), so a 500 here is usually a permission gap,
+ * not a bad request.
+ */
+const CHECKLIST_LIBRARY_PERMISSION_HINT =
+  'This is an Autotask security-level permission, not a problem with the request: the API user\'s security level needs ' +
+  'Admin > Features & Settings > Application-wide (Shared) Features, plus Ticket and/or Task checklist permissions, ' +
+  'to read or change checklist libraries.';
+
+function isPermissionError(error: unknown): boolean {
+  return error instanceof Error && /adequate permission|not have (the )?permission|permission denied|not authori[sz]ed/i.test(error.message);
+}
+
+/** The hint for a failed checklist-library call: the permission one when Autotask says so, else `fallback`. */
+function checklistLibraryHint(error: unknown, fallback: string): string {
+  return isPermissionError(error) ? CHECKLIST_LIBRARY_PERMISSION_HINT : fallback;
+}
+
 /** Validated checklist library items, or throws before anything is sent. */
 function checklistLibraryItems(raw: unknown): Array<{ itemName: string; isImportant?: boolean }> {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > CHECKLIST_LIBRARY_MAX_ITEMS) {
@@ -253,7 +273,7 @@ async function addLibraryItems(
         `and the remaining ${items.length - i} were not sent. Add them with autotask_add_checklist_library_items ` +
         `(checklistLibraryId ${libraryId}). `;
       if (e instanceof Error) {
-        e.message = prefix + e.message;
+        e.message = prefix + e.message + (isPermissionError(e) ? ` — ${CHECKLIST_LIBRARY_PERMISSION_HINT}` : '');
         throw e;
       }
       throw new Error(prefix + String(e), { cause: e });
@@ -2098,7 +2118,13 @@ export class AutotaskToolHandler {
       }],
       // Checklist libraries
       ['autotask_search_checklist_libraries', async (a) => {
-        const r = await s.searchChecklistLibraries({ name: a.name, activeOnly: a.activeOnly, pageSize: a.pageSize });
+        let r: Awaited<ReturnType<AutotaskService['searchChecklistLibraries']>>;
+        try {
+          r = await s.searchChecklistLibraries({ name: a.name, activeOnly: a.activeOnly, pageSize: a.pageSize });
+        } catch (e) {
+          if (isPermissionError(e)) withVendorHint(e, CHECKLIST_LIBRARY_PERMISSION_HINT);
+          throw e;
+        }
         return { result: r, message: `Found ${r.length} checklist libraries` };
       }],
       ['autotask_create_checklist_library', async (a) => {
@@ -2117,7 +2143,13 @@ export class AutotaskToolHandler {
         if (entityType === undefined) throw new Error('appliesTo must be "ticket", "task" or "both".');
         if (a.isActive !== undefined && typeof a.isActive !== 'boolean') throw new Error('isActive must be true or false.');
         const items = checklistLibraryItems(a.items);
-        const existing = await s.findChecklistLibrariesByName(name);
+        let existing: Awaited<ReturnType<AutotaskService['findChecklistLibrariesByName']>>;
+        try {
+          existing = await s.findChecklistLibrariesByName(name);
+        } catch (e) {
+          // This read runs before the create, so its failure (often a permission 500) means nothing was written.
+          withVendorHint(e, `Nothing was created: the duplicate-name check failed before the create was sent. ${checklistLibraryHint(e, 'Check the API user\'s access to checklist libraries.')}`);
+        }
         const same = existing.find(l => typeof l.name === 'string' && l.name.trim().toLowerCase() === name.toLowerCase());
         if (same) {
           throw new Error(
@@ -2126,10 +2158,22 @@ export class AutotaskToolHandler {
           );
         }
         let libraryId: number;
+        const isActive = a.isActive ?? true;
         try {
-          libraryId = await s.createChecklistLibrary({ name, description: a.description, entityType, isActive: a.isActive ?? true });
+          libraryId = await s.createChecklistLibrary({ name, description: a.description, entityType, isActive });
         } catch (e) {
-          withVendorHint(e, 'Creating a checklist library needs admin rights for checklist libraries in the API user\'s security level.');
+          // What was sent, so the next failure says why. No credentials are in the body.
+          const sent = JSON.stringify({
+            name,
+            entityType,
+            isActive,
+            ...(a.description !== undefined ? { description: `(${a.description.length} chars)` } : {}),
+          });
+          withVendorHint(
+            e,
+            `${checklistLibraryHint(e, 'Creating a checklist library needs admin rights for checklist libraries in the API user\'s security level.')} ` +
+              `Sent POST /ChecklistLibraries with ${sent}.`
+          );
         }
         await addLibraryItems(s, libraryId!, items, `Created checklist library ${libraryId!}`);
         return {

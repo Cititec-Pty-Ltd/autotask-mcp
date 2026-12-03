@@ -15,7 +15,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies (--ignore-scripts prevents 'prepare' from running before source is copied)
-# GitHub Packages auth for @wyre-ai scope (autotask-node is consumed via the registry)
+# GitHub Packages auth for the @wyre-ai scope (no current dependency needs it; kept for builds that pass GITHUB_TOKEN)
 RUN echo "@wyre-ai:registry=https://npm.pkg.github.com" > .npmrc && \
     echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc && \
     npm ci --ignore-scripts && rm -f .npmrc

@@ -28,9 +28,8 @@ If you run an MSP on Autotask and you're tired of the context-switching tax, thi
 
 > **Note — no GitHub Packages token required.** Unlike most WYRE MCP servers,
 > `autotask-mcp` does **not** depend on a private `@wyre-ai/*` package on
-> GitHub Packages. Its only WYRE dependency is the `autotask-node` SDK, declared
-> as a git dependency on the **public** `WYRE-AI/autotask-node` repo, which
-> `npm install` resolves anonymously. The DigitalOcean one-click deploy therefore
+> GitHub Packages. It calls the Autotask REST API directly with `fetch`, so every
+> dependency comes from the public npm registry. The DigitalOcean one-click deploy therefore
 > works without any `NODE_AUTH_TOKEN`/`GITHUB_TOKEN` build variable.
 
 ## Quick Start

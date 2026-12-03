@@ -3,12 +3,6 @@
 // QuoteItem.periodType must be included."), and createQuoteItem() never sent
 // one, so no hardware line could be added to a quote. Verified live.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { TOOL_DEFINITIONS } from '../src/handlers/tool.definitions';
 import { AutotaskService } from '../src/services/autotask.service';
 import { Logger } from '../src/utils/logger';

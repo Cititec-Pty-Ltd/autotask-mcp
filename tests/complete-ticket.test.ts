@@ -2,12 +2,6 @@
 // write-up) and then sets the ticket's status, assigning an unassigned ticket to the person who
 // logged the time. fetch is routed by method and path, and every request is recorded.
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
-
 import { AutotaskToolHandler, completeTicketTimes } from '../src/handlers/tool.handler';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from '../src/handlers/tool.definitions';
 import { AutotaskService } from '../src/services/autotask.service';
