@@ -128,3 +128,22 @@ describe('search tools honour page (fetch and slice over the cursor)', () => {
     expect(posts).toEqual([]);
   });
 });
+
+describe('listAllResources (mapping pre-warm) reads every page', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  test('reads all resources over the cursor at 500 per page, not the 25-row search default', async () => {
+    const { posts } = fakeTenant();
+    const service = new AutotaskService(config, logger);
+    const all = await service.listAllResources();
+    expect(all.map(r => r.id)).toEqual(Array.from({ length: TOTAL }, (_, i) => i + 1));
+    expect(posts.length).toBe(Math.ceil(TOTAL / BATCH)); // three cursor pages
+    expect(posts.every(p => p.entity === 'Resources' && p.max === BATCH)).toBe(true);
+  });
+
+  test('searchResources({ pageSize: 0 }) still gives the 25-row default (why the pre-warm no longer uses it)', async () => {
+    fakeTenant();
+    const service = new AutotaskService(config, logger);
+    expect(await service.searchResources({ pageSize: 0 })).toHaveLength(25);
+  });
+});

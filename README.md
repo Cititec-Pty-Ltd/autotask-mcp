@@ -565,7 +565,7 @@ ID-to-name mapping is applied automatically to all search and detail tool result
 
 ### Performance Features
 
-- **Smart Caching**: Names are cached for 30 minutes to reduce API calls
+- **Smart Caching**: Names are cached for 1 hour to reduce API calls
 - **Bulk Operations**: Efficient batch lookups for multiple IDs
 - **Graceful Fallback**: Returns "Unknown Company (123)" if lookup fails
 - **Parallel Processing**: Multiple mappings resolved simultaneously
@@ -904,7 +904,7 @@ Additionally, Autotask limits **10,000 total requests per hour** across all inte
 **Solutions**:
 1. Check network connectivity to Autotask API
 2. Enable debug logging (`LOG_LEVEL=debug`) to identify bottlenecks
-3. The server caches company/resource names for 30 minutes automatically
+3. The server caches company/resource names for 1 hour automatically
 
 ### Security Best Practices
 

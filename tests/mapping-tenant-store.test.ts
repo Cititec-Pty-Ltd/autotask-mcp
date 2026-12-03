@@ -28,7 +28,7 @@ function makeMockService(overrides: Partial<Record<string, jest.Mock>> = {}): je
       { id: 1, companyName: 'Acme Corp' },
       { id: 2, companyName: 'Widget Inc' },
     ]),
-    searchResources: jest.fn().mockResolvedValue([
+    listAllResources: jest.fn().mockResolvedValue([
       { id: 10, firstName: 'John', lastName: 'Doe' },
     ]),
     getCompany: jest.fn().mockResolvedValue({ id: 3, companyName: 'Direct-Fetched Co' }),
@@ -92,7 +92,7 @@ describe('bounded warm-up budget', () => {
   it('create() returns within the budget even when the company walk hangs', async () => {
     const svc = makeMockService({
       listAllCompanies: jest.fn().mockImplementation(hang),
-      searchResources: jest.fn().mockImplementation(hang),
+      listAllResources: jest.fn().mockImplementation(hang),
     });
 
     const started = Date.now();
@@ -108,7 +108,7 @@ describe('bounded warm-up budget', () => {
   it('falls back to a direct per-ID lookup while the cold warm-up is still running', async () => {
     const svc = makeMockService({
       listAllCompanies: jest.fn().mockImplementation(hang),
-      searchResources: jest.fn().mockImplementation(hang),
+      listAllResources: jest.fn().mockImplementation(hang),
       getCompany: jest.fn().mockResolvedValue({ id: 7, companyName: 'Directly Fetched Co' }),
     });
 
@@ -132,7 +132,7 @@ describe('bounded warm-up budget', () => {
     // instance shares the same tenant store entry.
     const slowSvc = makeMockService({
       listAllCompanies: jest.fn().mockImplementation(hang),
-      searchResources: jest.fn().mockImplementation(hang),
+      listAllResources: jest.fn().mockImplementation(hang),
     });
     const next = new MappingService(slowSvc, mockLogger, 1, false, 'user@stale.com', 50);
     const started = Date.now();
@@ -145,7 +145,7 @@ describe('bounded warm-up budget', () => {
     const failing = jest.fn().mockRejectedValue(new Error('zone down'));
     const svc = makeMockService({
       listAllCompanies: failing,
-      searchResources: jest.fn().mockRejectedValue(new Error('zone down')),
+      listAllResources: jest.fn().mockRejectedValue(new Error('zone down')),
     });
 
     const instance = await MappingService.create(svc, mockLogger, { tenantKey: 'user@flaky.com' });
@@ -157,5 +157,42 @@ describe('bounded warm-up budget', () => {
     failing.mockResolvedValue([{ id: 5, companyName: 'Recovered Co' }]);
     expect(await instance.getCompanyName(5)).toBe('Recovered Co');
     expect(failing).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('resource pre-warm and cache lifetime', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('caches every resource from the pre-warm, so none needs a getResource call', async () => {
+    const many = Array.from({ length: 1200 }, (_, i) => ({ id: i + 1, firstName: 'R', lastName: String(i + 1) }));
+    const svc = makeMockService({ listAllResources: jest.fn().mockResolvedValue(many) });
+    const m = await MappingService.create(svc, mockLogger, { tenantKey: 'user@tenant-a.com' });
+    expect(await m.getResourceName(26)).toBe('R 26');
+    expect(await m.getResourceName(1200)).toBe('R 1200');
+    expect(svc.getResource).not.toHaveBeenCalled();
+    expect(m.getCacheStats().resources.count).toBe(1200);
+  });
+
+  it('keeps tenant names for 1 hour by default, then refreshes', async () => {
+    // Fake only the clock; the warm-wait budget still uses real timers.
+    jest.useFakeTimers({
+      doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'],
+    });
+    const start = new Date('2026-01-01T00:00:00Z').getTime();
+    jest.setSystemTime(start);
+
+    const svc = makeMockService();
+    const m = await MappingService.create(svc, mockLogger, { tenantKey: 'user@tenant-a.com' });
+    expect(svc.listAllCompanies).toHaveBeenCalledTimes(1);
+    expect(svc.listAllResources).toHaveBeenCalledTimes(1);
+
+    jest.setSystemTime(start + 59 * 60_000);
+    expect(await m.getCompanyName(1)).toBe('Acme Corp');
+    expect(svc.listAllCompanies).toHaveBeenCalledTimes(1);
+
+    jest.setSystemTime(start + 61 * 60_000);
+    expect(await m.getCompanyName(1)).toBe('Acme Corp');
+    expect(svc.listAllCompanies).toHaveBeenCalledTimes(2);
+    expect(svc.listAllResources).toHaveBeenCalledTimes(2);
   });
 });
