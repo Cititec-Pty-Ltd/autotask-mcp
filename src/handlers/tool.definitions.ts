@@ -48,7 +48,19 @@ const CONTRACT_SHELL_REQUIRED = ['companyID', 'contractName', 'contractType', 'c
 const TICKET_FILTER_PROPERTIES = {
   searchTerm: {
     type: 'string',
-    description: 'Search by ticket number prefix'
+    description: 'Ticket number prefix only (e.g. "T20261203" or "T20261203.0042"). Not for words in the title: use title or text for those.'
+  },
+  title: {
+    type: 'string',
+    description:
+      'Words in the ticket title (case-insensitive). Each word must appear somewhere in the title, in any order ' +
+      '("vpn problems" matches "Problems with the VPN"). Use this to find a ticket by what it is about.'
+  },
+  text: {
+    type: 'string',
+    description:
+      'Words in the title or the description (case-insensitive). Each word must appear in the title or in the description. ' +
+      'Slower than title, since descriptions are long: try title first, and combine text with companyID, assignedResourceID or a date filter.'
   },
   companyID: {
     type: 'number',
@@ -550,7 +562,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Ticket tools
   {
     name: 'autotask_search_tickets',
-    description: 'Search tickets by company, queue, status, priority. Use autotask_get_ticket_details for full data. Max 500/page.',
+    description:
+      'Search tickets by words in the title or description, company, assignee, queue, status, priority or dates; all filters combine (AND). ' +
+      'To find a ticket by what it is about, use title (or text for title-or-description); searchTerm is only a ticket number prefix. ' +
+      'Omitting status leaves out Complete tickets: pass status 5 to search Complete ones.Use autotask_get_ticket_details for full data. Max 500/page.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -1494,7 +1494,9 @@ export class AutotaskToolHandler {
         // company id is 0, and a bare `|| a.companyID` treats that as "no
         // filter provided," triggering an unwanted date-range elicitation
         // and effectively dropping the company scope on the search.
-        const hasFilters = a.searchTerm || a.companyID !== undefined || a.contactID || a.status !== undefined ||
+        const hasWords = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
+        const hasFilters = a.searchTerm || hasWords(a.title) || hasWords(a.text) ||
+          a.companyID !== undefined || a.contactID || a.status !== undefined ||
           a.priority !== undefined || a.queueID !== undefined ||
           a.assignedResourceID || a.unassigned || a.createdAfter || a.createdBefore || a.lastActivityAfter;
         if (!hasFilters && this.mcpServer) {
