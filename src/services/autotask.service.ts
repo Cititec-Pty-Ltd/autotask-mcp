@@ -1145,6 +1145,26 @@ export class AutotaskService {
     throw new Error(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose (the resource has no default Service Desk role among them).`);
   }
 
+  /**
+   * Bulk-load every resource, for the MappingService name-cache pre-warm.
+   * `searchResources` treats a missing or zero pageSize as its default of 25,
+   * so the pre-warm used to cache only the first 25 resources and every other
+   * resource cost a getResource call. `http.query` reads 500 rows per page
+   * (the Autotask REST maximum) and follows `pageDetails.nextPageUrl` until
+   * all rows are read or `maxRecords` is hit.
+   */
+  async listAllResources(maxRecords: number = 20_000): Promise<AutotaskResource[]> {
+    const http = await this.ensureClient();
+    const resources = await http.query<AutotaskResource>('Resources', MATCH_ALL, { maxRecords });
+    if (resources.length === maxRecords) {
+      this.logger.warn(
+        `listAllResources: hit maxRecords cap (${maxRecords}). Some resource names may be missing from the cache pre-warm.`
+      );
+    }
+    this.logger.info(`Retrieved ${resources.length} resources via listAllResources`);
+    return resources;
+  }
+
   async searchResources(options: AutotaskQueryOptions = {}): Promise<AutotaskResource[]> {
     const http = await this.ensureClient();
     try {

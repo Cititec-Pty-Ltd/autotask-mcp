@@ -2,6 +2,7 @@
 // Configure test environment and global settings
 
 import { config } from 'dotenv';
+import { _resetFieldInfoStore } from '../src/services/picklist.cache';
 
 // Load environment variables from .env file if it exists
 config();
@@ -17,6 +18,12 @@ beforeAll(() => {
     console.warn = jest.fn();
     console.error = jest.fn();
   }
+});
+
+// The field info (picklist) cache is process-wide and keyed by tenant, and
+// most handler tests share one fake tenant: start every test with it empty.
+beforeEach(() => {
+  _resetFieldInfoStore();
 });
 
 // Global test cleanup

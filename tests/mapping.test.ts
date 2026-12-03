@@ -22,7 +22,7 @@ function createMockAutotaskService(): jest.Mocked<AutotaskService> {
       { id: 2, companyName: 'Widget Inc' },
     ]),
     searchCompanies: jest.fn(),
-    searchResources: jest.fn().mockResolvedValue([
+    listAllResources: jest.fn().mockResolvedValue([
       { id: 10, firstName: 'John', lastName: 'Doe' },
       { id: 20, firstName: 'Jane', lastName: 'Smith' },
     ]),
@@ -60,15 +60,15 @@ describe('MappingService', () => {
     it('should initialize cache on creation', async () => {
       await MappingService.create(mockService, mockLogger);
       expect(mockService.listAllCompanies).toHaveBeenCalled();
-      expect(mockService.searchResources).toHaveBeenCalled();
+      expect(mockService.listAllResources).toHaveBeenCalled();
     });
 
     it('should NOT pre-warm cache when lazyLoading is enabled', async () => {
       await MappingService.create(mockService, mockLogger, { lazyLoading: true });
       // Both cache-fill paths should be skipped entirely — neither
-      // listAllCompanies nor searchResources should fire.
+      // listAllCompanies nor listAllResources should fire.
       expect(mockService.listAllCompanies).not.toHaveBeenCalled();
-      expect(mockService.searchResources).not.toHaveBeenCalled();
+      expect(mockService.listAllResources).not.toHaveBeenCalled();
     });
   });
 
@@ -122,7 +122,7 @@ describe('MappingService', () => {
     });
 
     it('should return null when resource endpoint is unavailable', async () => {
-      mockService.searchResources.mockResolvedValueOnce([]);
+      mockService.listAllResources.mockResolvedValueOnce([]);
       const instance = await MappingService.create(mockService, mockLogger);
       // Empty cache means endpoint is unavailable - should return null without direct lookup
       const name = await instance.getResourceName(99);
@@ -229,7 +229,7 @@ describe('MappingService', () => {
     it('should handle 405 from resources endpoint', async () => {
       const error = new Error('Method Not Allowed') as any;
       error.response = { status: 405 };
-      mockService.searchResources.mockRejectedValueOnce(error);
+      mockService.listAllResources.mockRejectedValueOnce(error);
       const instance = await MappingService.create(mockService, mockLogger);
       const stats = instance.getCacheStats();
       expect(stats.resources.count).toBe(0);
@@ -252,7 +252,7 @@ describe('MappingService', () => {
           { id: 2, companyName: `${prefix}-Company-2` },
         ]),
         searchCompanies: jest.fn(),
-        searchResources: jest.fn().mockResolvedValue([
+        listAllResources: jest.fn().mockResolvedValue([
           { id: 10, firstName: prefix, lastName: 'Engineer' },
         ]),
         getResource: jest.fn(),
@@ -290,8 +290,8 @@ describe('MappingService', () => {
       ]);
       expect(aName).toBe('TenantA Engineer');
       expect(bName).toBe('TenantB Engineer');
-      expect(aSvc.searchResources).toHaveBeenCalled();
-      expect(bSvc.searchResources).toHaveBeenCalled();
+      expect(aSvc.listAllResources).toHaveBeenCalled();
+      expect(bSvc.listAllResources).toHaveBeenCalled();
     });
 
     it('clearing one tenant\'s cache does not affect another tenant', async () => {

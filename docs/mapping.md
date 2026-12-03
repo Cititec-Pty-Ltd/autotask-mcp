@@ -29,7 +29,7 @@ When you use search tools like `search_tickets`, `search_projects`, or `get_tick
 ```
 
 ### Intelligent Caching
-- Company and resource names are cached for 30 minutes by default
+- Company and resource names are cached for 1 hour by default
 - Cache is automatically refreshed when expired
 - Supports bulk lookups for better performance
 - Individual lookups for missing IDs
@@ -141,7 +141,7 @@ Extends the base tool handler in `src/handlers/enhanced.tool.handler.ts` to:
 - Handle mapping errors gracefully
 
 ### Cache Management
-- Default cache expiry: 30 minutes
+- Default cache expiry: 1 hour
 - Automatic refresh on cache miss
 - Bulk loading for initial cache population
 - Memory-efficient Map-based storage
@@ -232,7 +232,7 @@ The mapping service accepts these constructor parameters:
 new MappingService(
   autotaskService,    // Required: AutotaskService instance
   logger,             // Required: Logger instance  
-  cacheExpiryMs       // Optional: Cache expiry in milliseconds (default: 30 minutes)
+  cacheExpiryMs       // Optional: Cache expiry in milliseconds (default: 1 hour)
 )
 ```
 

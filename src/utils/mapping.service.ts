@@ -33,6 +33,13 @@ export interface MappingResult {
 const WARM_WAIT_BUDGET_MS = 2_500;
 
 /**
+ * How long the tenant-keyed company and resource name caches are reused before
+ * a refresh. A new or renamed company or resource can take up to this long to
+ * show by name (unknown IDs still fall back to a direct lookup).
+ */
+export const MAPPING_CACHE_TTL_MS = 60 * 60 * 1000;
+
+/**
  * Cross-request cache store, keyed by tenant (lowercased API username).
  *
  * In gateway mode a new MappingService is constructed per request; without
@@ -88,11 +95,11 @@ export class MappingService {
   public constructor(
     autotaskService: AutotaskService,
     logger: Logger,
-    cacheExpiryMs: number = 30 * 60 * 1000,
+    cacheExpiryMs: number = MAPPING_CACHE_TTL_MS,
     lazyLoading: boolean = false,
     tenantKey?: string,
     warmWaitMs: number = WARM_WAIT_BUDGET_MS,
-  ) { // 30 minutes default
+  ) {
     this.autotaskService = autotaskService;
     this.logger = logger;
     this.cacheExpiryMs = cacheExpiryMs;
@@ -258,7 +265,7 @@ export class MappingService {
    * for IDs added between refresh windows, but its result is NOT written to
    * the cache: direct-get results have been observed to disagree with the
    * paginated list for merged/renamed companies, and caching the bad value
-   * would then be served to every subsequent caller for 30 minutes.
+   * would then be served to every subsequent caller for the cache lifetime.
    */
   public async getCompanyName(companyId: number): Promise<string | null> {
     try {
@@ -388,7 +395,9 @@ export class MappingService {
         
         // Note: Some Autotask instances don't support resource listing via REST API
         // This is a known limitation - see Autotask documentation
-        const resources = await this.autotaskService.searchResources({ pageSize: 0 });
+        // Every page: searchResources({ pageSize: 0 }) silently fell back to
+        // its default of 25 rows, so only 25 resources were ever cached.
+        const resources = await this.autotaskService.listAllResources();
         
         this.cache.resources.clear();
         for (const resource of resources) {

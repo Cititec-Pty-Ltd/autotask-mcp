@@ -386,9 +386,13 @@ export class AutotaskToolHandler {
     this.defaultQueueId = options.defaultQueueId;
     this.defaultBillingCodeId = options.defaultBillingCodeId;
     this.enhanceConcurrency = resolveEnhanceConcurrency(process.env.AUTOTASK_ENHANCE_CONCURRENCY);
+    // Keyed by the tenant (hashed API username), so cached field info is
+    // shared across this tenant's per-request handlers and never across
+    // tenants. No tenant key (stub services in tests) = instance-local cache.
     this.picklistCache = new PicklistCache(
       logger,
-      (entityType, opts) => this.autotaskService.getFieldInfo(entityType, opts)
+      (entityType, opts) => this.autotaskService.getFieldInfo(entityType, opts),
+      { tenantKey: this.autotaskService.getTenantKey?.() ?? null }
     );
   }
 
