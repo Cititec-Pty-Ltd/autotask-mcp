@@ -726,6 +726,9 @@ export interface AutotaskQueryOptionsExtended extends AutotaskQueryOptions {
   contactID?: number;
   opportunityId?: number;
   searchTerm?: string;
+  // Ticket free-text search: words in the title, or in the title or description
+  title?: string;
+  text?: string;
   status?: number;
   priority?: number;
   queueID?: number;

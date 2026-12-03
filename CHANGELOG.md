@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Find tickets by words in the title or description.** `autotask_search_tickets` and `autotask_count_tickets` take two new filters. `title` matches tickets whose title contains every given word, in any order and case-insensitive ("vpn problems" finds "Problems with the VPN"). `text` does the same over the title or the description: each word must appear in one of them. Both combine with every other filter (company, assignee, queue, status, dates). `searchTerm` is unchanged: it is still a ticket number prefix, and its description now says so. A `text` search scans descriptions, so it is slower than `title`; the description says to try `title` first. More than 10 words is refused rather than cut short.
+
 ### Bug Fixes
 
 - **`autotask_create_ticket` no longer fails for a missing status or priority.** Autotask requires both on every new ticket and refused the whole request ("Missing Required Field: status"), which a caller only found out after the write was approved. When either is omitted (or null), the server now uses Autotask's own default for that field (the active picklist value marked as the default), with New (1) as the fallback for status. An explicit value always wins, and the success message lists any defaults used. If the priority is omitted and Autotask has no default priority, the call is refused before anything is sent, saying to pass `priority`. The `status` and `priority` descriptions now say this.

@@ -74,6 +74,25 @@ export const MAX_PAGED_RECORDS = 10_000;
 /** The most contracts a time-entry contractType filter expands to (one 'in' filter on contractID). */
 export const TIME_ENTRY_CONTRACT_TYPE_MAX = 500;
 
+/** The most words a ticket `title` or `text` search takes (one filter clause per word). */
+export const TICKET_SEARCH_MAX_WORDS = 10;
+
+/**
+ * Split a ticket `title` / `text` search into words. Blank or missing input
+ * is no filter; more than TICKET_SEARCH_MAX_WORDS words is refused rather than
+ * cut short, since dropping words would widen the search without saying so.
+ */
+function ticketSearchWords(value: unknown, param: string): string[] {
+  if (value === undefined || value === null) return [];
+  const words = String(value).trim().split(/\s+/).filter(w => w.length > 0);
+  if (words.length > TICKET_SEARCH_MAX_WORDS) {
+    throw new Error(
+      `${param} has ${words.length} words; the most is ${TICKET_SEARCH_MAX_WORDS}. Use the few words that identify the ticket.`
+    );
+  }
+  return words;
+}
+
 /**
  * Push an `eq` filter only when `value` is not `undefined`. Replaces the
  * `if (options.X !== undefined) filters.push({ op: 'eq', field: 'X', value: options.X })`
@@ -546,6 +565,22 @@ export class AutotaskService {
 
     if (options.searchTerm) {
       filters.push({ op: 'beginsWith', field: 'ticketNumber', value: options.searchTerm });
+    }
+
+    // Free text: every word must appear (top-level items are ANDed). Autotask's
+    // `contains` is case-insensitive. `text` matches a word in the title OR
+    // the description, so each word becomes its own `or` group.
+    for (const word of ticketSearchWords(options.title, 'title')) {
+      filters.push({ op: 'contains', field: 'title', value: word });
+    }
+    for (const word of ticketSearchWords(options.text, 'text')) {
+      filters.push({
+        op: 'or',
+        items: [
+          { op: 'contains', field: 'title', value: word },
+          { op: 'contains', field: 'description', value: word },
+        ],
+      });
     }
 
     if (options.status !== undefined) {

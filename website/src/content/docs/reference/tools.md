@@ -31,7 +31,7 @@ The Autotask MCP Server exposes 39 tools organized by entity type.
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
-| `autotask_search_tickets` | Search for tickets | `searchTerm`, `companyID`, `status`, `priority`, `queueID`, `assignedResourceID` |
+| `autotask_search_tickets` | Search for tickets. `title` matches words in the title, `text` matches words in the title or description (each word must appear, any order, case-insensitive); `searchTerm` is a ticket number prefix only | `title`, `text`, `searchTerm`, `companyID`, `status`, `priority`, `queueID`, `assignedResourceID` |
 | `autotask_get_ticket_details` | Get one ticket: description, status/priority/queue, company, contact, assignee, dates, linked configuration item, resolution, custom fields (UDFs) and recent notes, then the full ticket record as JSON | `ticketID` (required), `fullDetails` (untruncated description/resolution and all UDFs) |
 | `autotask_create_ticket` | Create a new ticket | `title`, `companyID` (required), `priority`, `status`, `queueID`, `description` |
 | `autotask_update_ticket` | Update a ticket. A company move sets the new company's default contract (or none) and removes the old company's contact; the result states old and new company, contract and queue | `ticketId` (required), `companyID`, `contractID`, `queueID`, `contactID`, `status`, `priority` |
