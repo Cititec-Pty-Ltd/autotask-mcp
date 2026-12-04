@@ -135,6 +135,66 @@ export const ADD_ATTACHMENTS_MAX_FILES = 10;
  */
 export const ADD_ATTACHMENTS_MAX_TOTAL_BYTES = 5_000_000;
 
+/** autotask_create_time_entry's input, shared with autotask_check_time_entry (same arguments). */
+const TIME_ENTRY_INPUT_SCHEMA: McpTool['inputSchema'] = {
+  type: 'object',
+  properties: {
+    ticketID: {
+      type: 'number',
+      description: 'Ticket ID for the time entry (omit for Regular Time)'
+    },
+    taskID: {
+      type: 'number',
+      description: 'Task ID for the time entry (for project work, omit for Regular Time)'
+    },
+    resourceID: {
+      type: 'number',
+      description: 'Resource ID (user) logging the time. Can be omitted if resourceName is provided.'
+    },
+    resourceName: {
+      type: 'string',
+      description: 'Name of the resource/user (e.g., "Will Spence"). Will be resolved to a resourceID automatically. Use this instead of resourceID for convenience.'
+    },
+    roleID: {
+      type: 'number',
+      description: 'Role ID for a ticket/task time entry — must be one of the logging resource\'s active roles (see autotask_search_resource_roles). Optional: when omitted, the parent ticket/task\'s assigned role is used if the parent is assigned to this same resource, else the resource\'s only active role; a resource with several roles must be told which one (roleName or roleID). Ignored for Regular Time.'
+    },
+    roleName: {
+      type: 'string',
+      description: 'Name of the logging resource\'s role, e.g. "Help Desk", used instead of roleID. Case-insensitive; must match exactly one of the resource\'s active roles.'
+    },
+    category: {
+      type: 'string',
+      description: 'Category name for Regular Time entries (e.g., "Internal Meeting", "Office Management", "Training", "Research", "HR/Recruiting", "Travel Time", "Holiday", "PTO"). Required for Regular Time entries (when neither ticketID nor taskID is specified).'
+    },
+    dateWorked: {
+      type: 'string',
+      description: 'Date worked (YYYY-MM-DD format)'
+    },
+    startDateTime: {
+      type: 'string',
+      description: 'Start of the work, ISO 8601 with Z or an offset (e.g. 2026-12-02T16:25:00+11:00). Autotask needs a start and end on Service-ticket time entries: for a ticket entry, when both are left out they are set to end now and start hoursWorked earlier (only when dateWorked is today; for another day give them); when one is given the other is worked out from hoursWorked.'
+    },
+    endDateTime: {
+      type: 'string',
+      description: 'End of the work, ISO 8601 with Z or an offset. See startDateTime.'
+    },
+    hoursWorked: {
+      type: 'number',
+      description: 'Number of hours worked'
+    },
+    summaryNotes: {
+      type: 'string',
+      description: 'Summary notes for the time entry. The field must be present but may be an empty string ("") to create an entry with internal notes only via the "internalNotes" field.'
+    },
+    internalNotes: {
+      type: 'string',
+      description: 'Internal notes for the time entry'
+    }
+  },
+  required: ['dateWorked', 'hoursWorked', 'summaryNotes']
+};
+
 export const TOOL_DEFINITIONS: McpTool[] = [
   // Connection testing
   {
@@ -1145,64 +1205,13 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   {
     name: 'autotask_create_time_entry',
     description: 'Create a time entry in Autotask. Can be tied to a ticket or task, OR created as "Regular Time" (no parent) for meetings, admin work, etc. For Regular Time, specify a category like "Internal Meeting", "Office Management", "Training", etc.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        ticketID: {
-          type: 'number',
-          description: 'Ticket ID for the time entry (omit for Regular Time)'
-        },
-        taskID: {
-          type: 'number',
-          description: 'Task ID for the time entry (for project work, omit for Regular Time)'
-        },
-        resourceID: {
-          type: 'number',
-          description: 'Resource ID (user) logging the time. Can be omitted if resourceName is provided.'
-        },
-        resourceName: {
-          type: 'string',
-          description: 'Name of the resource/user (e.g., "Will Spence"). Will be resolved to a resourceID automatically. Use this instead of resourceID for convenience.'
-        },
-        roleID: {
-          type: 'number',
-          description: 'Role ID for a ticket/task time entry — must be one of the logging resource\'s active roles (see autotask_search_resource_roles). Optional: when omitted, the parent ticket/task\'s assigned role is used if the parent is assigned to this same resource, else the resource\'s only active role; a resource with several roles must be told which one (roleName or roleID). Ignored for Regular Time.'
-        },
-        roleName: {
-          type: 'string',
-          description: 'Name of the logging resource\'s role, e.g. "Help Desk", used instead of roleID. Case-insensitive; must match exactly one of the resource\'s active roles.'
-        },
-        category: {
-          type: 'string',
-          description: 'Category name for Regular Time entries (e.g., "Internal Meeting", "Office Management", "Training", "Research", "HR/Recruiting", "Travel Time", "Holiday", "PTO"). Required for Regular Time entries (when neither ticketID nor taskID is specified).'
-        },
-        dateWorked: {
-          type: 'string',
-          description: 'Date worked (YYYY-MM-DD format)'
-        },
-        startDateTime: {
-          type: 'string',
-          description: 'Start of the work, ISO 8601 with Z or an offset (e.g. 2026-12-02T16:25:00+11:00). Autotask needs a start and end on Service-ticket time entries: for a ticket entry, when both are left out they are set to end now and start hoursWorked earlier (only when dateWorked is today; for another day give them); when one is given the other is worked out from hoursWorked.'
-        },
-        endDateTime: {
-          type: 'string',
-          description: 'End of the work, ISO 8601 with Z or an offset. See startDateTime.'
-        },
-        hoursWorked: {
-          type: 'number',
-          description: 'Number of hours worked'
-        },
-        summaryNotes: {
-          type: 'string',
-          description: 'Summary notes for the time entry. The field must be present but may be an empty string ("") to create an entry with internal notes only via the "internalNotes" field.'
-        },
-        internalNotes: {
-          type: 'string',
-          description: 'Internal notes for the time entry'
-        }
-      },
-      required: ['dateWorked', 'hoursWorked', 'summaryNotes']
-    }
+    inputSchema: TIME_ENTRY_INPUT_SCHEMA
+  },
+  {
+    name: 'autotask_check_time_entry',
+    description: 'Read-only. Checks a time entry exactly as autotask_create_time_entry would prepare it (same arguments), without creating it: canCreate, the problems that would stop it (for example a resource with several roles and none named, or a start or end that is not a valid time), and the resourceID, roleID and start and end it would use. Changes nothing.',
+    annotations: { readOnlyHint: true },
+    inputSchema: TIME_ENTRY_INPUT_SCHEMA
   },
 
   // Project tools
@@ -3979,7 +3988,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   time_and_billing: {
     description: 'Time entries, billing items, and expense management',
-    tools: ['autotask_create_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
+    tools: ['autotask_create_time_entry', 'autotask_check_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',

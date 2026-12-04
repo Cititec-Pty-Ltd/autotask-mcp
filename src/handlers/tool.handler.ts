@@ -2,7 +2,7 @@ import { Server } from "@modelcontextprotocol/server";
 
 // Autotask Tool Handler
 // Handles MCP tool calls for Autotask operations (search, create, update)
-import { AutotaskService, ATTACHMENT_PARENTS, decodeAttachmentSize, type AttachmentParentType } from '../services/autotask.service.js';
+import { AutotaskService, RoleChoiceError, ATTACHMENT_PARENTS, decodeAttachmentSize, type AttachmentParentType } from '../services/autotask.service.js';
 import { AutotaskRateLimitError } from '../services/autotask-http.js';
 import { PicklistCache, type FieldInfo, PicklistValue } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
@@ -325,6 +325,13 @@ export function completeTicketTimes(
   const iso = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
   return { start: iso(s!), end: iso(e!) };
 }
+
+/**
+ * A time entry that Autotask would refuse, or that needs more from the caller, decided by the
+ * caller's input (not by a failed API call). autotask_create_time_entry throws it as before;
+ * autotask_check_time_entry reports it as a problem.
+ */
+export class TimeEntryProblem extends Error {}
 
 const CHECKLIST_LIBRARY_ENTITY_TYPES: Record<string, number> = { both: 0, task: 1, ticket: 2 };
 // Autotask field lengths (ChecklistLibraries.name / description, ChecklistLibraryChecklistItems.itemName).
@@ -1473,7 +1480,7 @@ export class AutotaskToolHandler {
       ? await this.autotaskService.getTicket(id)
       : await this.autotaskService.getTask(id);
     if (parent === null) {
-      throw new Error(`No ${kind} found matching "${id}"`);
+      throw new TimeEntryProblem(`No ${kind} found matching "${id}"`);
     }
     return parent as { assignedResourceID?: number | null; assignedResourceRoleID?: number | null };
   }
@@ -1502,6 +1509,98 @@ export class AutotaskToolHandler {
       this.logger.warn(`Ticket status picklist lookup failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     return 5;
+  }
+
+  /**
+   * Everything autotask_create_time_entry does before it creates the entry, shared with
+   * autotask_check_time_entry so the check refuses exactly what the create would: resolves
+   * resourceName, the Regular Time category, the role, and a ticket entry's start and end, in
+   * place on `a`. Returns a prompt for the caller (who is logging the time; which category) or
+   * null. A problem with the input throws TimeEntryProblem; a failed API call throws as it is.
+   */
+  private async prepareTimeEntry(a: Record<string, any>): Promise<string | null> {
+    const s = this.autotaskService;
+    // projectID was advertised until #278, so stale callers still send it.
+    if (a.projectID !== undefined) {
+      throw new TimeEntryProblem(`Autotask time entries cannot be logged against a project. Log the time against a task within project ${a.projectID} (taskID), against a ticket (ticketID), or omit both for Regular Time.`);
+    }
+    // If no resource specified at all, prompt the user
+    if (!a.resourceID && !a.resourceName) {
+      return 'Please specify who is logging this time. Provide a resourceName (e.g., "Will Spence") or resourceID.';
+    }
+    // Resolve resourceName to resourceID via SDK helper
+    if (a.resourceName && !a.resourceID) {
+      const resource = await s.resolveResourceByName(a.resourceName);
+      if (!resource) {
+        throw new TimeEntryProblem(`No resource found matching "${a.resourceName}"`);
+      }
+      a.resourceID = resource.id;
+      delete a.resourceName;
+    }
+    // For Regular Time entries (no ticket/task), handle category
+    const isRegularTime = !a.ticketID && !a.taskID;
+    if (isRegularTime) {
+      if (!a.category && !a.internalBillingCodeID) {
+        // List available categories and prompt user
+        const categories = await s.getInternalBillingCodeNames();
+        return `Please specify a category for this Regular Time entry. Available categories: ${categories.join(', ')}`;
+      }
+      if (a.category && !a.internalBillingCodeID) {
+        const billingCode = await s.resolveInternalBillingCodeByName(a.category);
+        if (!billingCode) {
+          const categories = await s.getInternalBillingCodeNames();
+          throw new TimeEntryProblem(`No category found matching "${a.category}". Available categories: ${categories.join(', ')}`);
+        }
+        a.internalBillingCodeID = billingCode.id;
+        delete a.category;
+      }
+    } else {
+      // A ticket/task time entry must carry a roleID, and it must be one
+      // of THIS resource's roles. Order: a role named by the caller; the
+      // parent's assigned role when the parent is assigned to this same
+      // resource; else the resource's own roles (their only one, their
+      // default Service Desk role, or an error that lists them by name).
+      if (!a.roleID) {
+        try {
+          a.roleID = a.roleName
+            ? await s.resolveRoleForResource(a.resourceID, a.roleName)
+            : await this.resolveTimeEntryRoleID(a);
+        } catch (e) {
+          if (e instanceof RoleChoiceError) throw new TimeEntryProblem(e.message);
+          throw e;
+        }
+      }
+      // Autotask refuses a Service-ticket time entry without a start and
+      // end ("TimeEntries for Service tickets require a start and stop
+      // time"). Fill them the way autotask_complete_ticket does: one
+      // given, the other from hoursWorked; neither given, end now when
+      // dateWorked is today. Both given are sent exactly as before, and so
+      // is another day with neither (non-Service tickets accept that).
+      const hasStart = a.startDateTime !== undefined && a.startDateTime !== null;
+      const hasEnd = a.endDateTime !== undefined && a.endDateTime !== null;
+      if (a.ticketID && !(hasStart && hasEnd)) {
+        // "Today" within a day either way, as completeTicketTimes() reads
+        // it: dateWorked is the person's local date, the server runs in UTC.
+        const now = this.now();
+        const day = Date.parse(`${a.dateWorked}T00:00:00Z`);
+        const isToday = Math.abs(day - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) <= 24 * 3600 * 1000;
+        if (hasStart || hasEnd || isToday) {
+          if (typeof a.hoursWorked !== 'number' || !Number.isFinite(a.hoursWorked) || a.hoursWorked <= 0 || a.hoursWorked > 24) {
+            throw new TimeEntryProblem('hoursWorked must be a number above 0 and at most 24.');
+          }
+          let times;
+          try {
+            times = completeTicketTimes(a.startDateTime, a.endDateTime, a.hoursWorked, a.dateWorked, now);
+          } catch (e) {
+            throw new TimeEntryProblem(e instanceof Error ? e.message : String(e));
+          }
+          a.startDateTime = times.start;
+          a.endDateTime = times.end;
+        }
+      }
+    }
+    delete a.roleName;
+    return null;
   }
 
   private async resolveTimeEntryRoleID(a: Record<string, any>): Promise<number> {
@@ -2022,77 +2121,40 @@ export class AutotaskToolHandler {
 
       // Time entries
       ['autotask_create_time_entry', async (a) => {
-        // projectID was advertised until #278, so stale callers still send it.
-        if (a.projectID !== undefined) {
-          throw new Error(`Autotask time entries cannot be logged against a project. Log the time against a task within project ${a.projectID} (taskID), against a ticket (ticketID), or omit both for Regular Time.`);
-        }
-        // If no resource specified at all, prompt the user
-        if (!a.resourceID && !a.resourceName) {
-          return { result: null, message: 'Please specify who is logging this time. Provide a resourceName (e.g., "Will Spence") or resourceID.' };
-        }
-        // Resolve resourceName to resourceID via SDK helper
-        if (a.resourceName && !a.resourceID) {
-          const resource = await s.resolveResourceByName(a.resourceName);
-          if (!resource) {
-            throw new Error(`No resource found matching "${a.resourceName}"`);
-          }
-          a.resourceID = resource.id;
-          delete a.resourceName;
-        }
-        // For Regular Time entries (no ticket/task), handle category
-        const isRegularTime = !a.ticketID && !a.taskID;
-        if (isRegularTime) {
-          if (!a.category && !a.internalBillingCodeID) {
-            // List available categories and prompt user
-            const categories = await s.getInternalBillingCodeNames();
-            return { result: null, message: `Please specify a category for this Regular Time entry. Available categories: ${categories.join(', ')}` };
-          }
-          if (a.category && !a.internalBillingCodeID) {
-            const billingCode = await s.resolveInternalBillingCodeByName(a.category);
-            if (!billingCode) {
-              const categories = await s.getInternalBillingCodeNames();
-              throw new Error(`No category found matching "${a.category}". Available categories: ${categories.join(', ')}`);
-            }
-            a.internalBillingCodeID = billingCode.id;
-            delete a.category;
-          }
-        } else {
-          // A ticket/task time entry must carry a roleID, and it must be one
-          // of THIS resource's roles. Order: a role named by the caller; the
-          // parent's assigned role when the parent is assigned to this same
-          // resource; else the resource's own roles (their only one, or an
-          // error that lists them by name).
-          if (!a.roleID) {
-            a.roleID = a.roleName
-              ? await s.resolveRoleForResource(a.resourceID, a.roleName)
-              : await this.resolveTimeEntryRoleID(a);
-          }
-          // Autotask refuses a Service-ticket time entry without a start and
-          // end ("TimeEntries for Service tickets require a start and stop
-          // time"). Fill them the way autotask_complete_ticket does: one
-          // given, the other from hoursWorked; neither given, end now when
-          // dateWorked is today. Both given are sent exactly as before, and so
-          // is another day with neither (non-Service tickets accept that).
-          const hasStart = a.startDateTime !== undefined && a.startDateTime !== null;
-          const hasEnd = a.endDateTime !== undefined && a.endDateTime !== null;
-          if (a.ticketID && !(hasStart && hasEnd)) {
-            // "Today" within a day either way, as completeTicketTimes() reads
-            // it: dateWorked is the person's local date, the server runs in UTC.
-            const now = this.now();
-            const day = Date.parse(`${a.dateWorked}T00:00:00Z`);
-            const isToday = Math.abs(day - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) <= 24 * 3600 * 1000;
-            if (hasStart || hasEnd || isToday) {
-              if (typeof a.hoursWorked !== 'number' || !Number.isFinite(a.hoursWorked) || a.hoursWorked <= 0 || a.hoursWorked > 24) {
-                throw new Error('hoursWorked must be a number above 0 and at most 24.');
-              }
-              const times = completeTicketTimes(a.startDateTime, a.endDateTime, a.hoursWorked, a.dateWorked, now);
-              a.startDateTime = times.start;
-              a.endDateTime = times.end;
-            }
-          }
-        }
-        delete a.roleName;
+        const prompt = await this.prepareTimeEntry(a);
+        if (prompt) return { result: null, message: prompt };
         const id = await s.createTimeEntry(a); return { result: id, message: `Successfully created time entry with ID: ${id}` };
+      }],
+      ['autotask_check_time_entry', async (a) => {
+        // Read-only: the same preparation as autotask_create_time_entry, on a
+        // copy, without creating anything. Problems with the input come back
+        // as canCreate false (an approval guard reads it); a failed API call is
+        // a tool error, so a guard lets the write through as "could not check".
+        const entry: Record<string, any> = { ...a };
+        const problems: string[] = [];
+        try {
+          const prompt = await this.prepareTimeEntry(entry);
+          if (prompt) problems.push(prompt);
+        } catch (e) {
+          if (!(e instanceof TimeEntryProblem)) throw e;
+          problems.push(e.message);
+        }
+        const canCreate = problems.length === 0;
+        const result = {
+          canCreate,
+          problems,
+          resourceID: entry.resourceID ?? null,
+          roleID: entry.roleID ?? null,
+          internalBillingCodeID: entry.internalBillingCodeID ?? null,
+          startDateTime: entry.startDateTime ?? null,
+          endDateTime: entry.endDateTime ?? null,
+        };
+        return {
+          result,
+          message: canCreate
+            ? 'autotask_create_time_entry would accept this entry. Nothing was created.'
+            : `autotask_create_time_entry would not create this entry: ${problems.join(' ')}`,
+        };
       }],
 
       // Projects
