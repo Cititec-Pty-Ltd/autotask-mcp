@@ -746,9 +746,8 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   {
     name: 'autotask_update_ticket',
     description: 'Update ticket record. Only provided fields are changed. ' +
-      'Moving a ticket to another company (companyID) works like the Autotask UI: unless contractID is given, the ticket\'s contract becomes the new company\'s default contract (its active contract marked default), or no contract when the new company has none. ' +
-      'A contact, configuration item or company location of the old company is removed from the ticket (pass contactID to set a contact of the new company). ' +
-      'The result states the old and new company, contract and queue. autotask_get_company_default_contract shows the contract a move would set.',
+      'It does not move a ticket to another company: use autotask_move_ticket for that (a separate tool, so it can be granted on its own). ' +
+      'contractID and queueID changes are checked against the ticket\'s current company; the result states the old and new contract and queue.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -794,15 +793,11 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         contactID: {
           type: ['number', 'null'],
-          description: 'Contact ID for the ticket. When companyID moves the ticket, it must be a contact of the new company; null removes the contact.'
-        },
-        companyID: {
-          type: 'number',
-          description: 'Move the ticket to this company. Unless contractID is given, the contract becomes the new company\'s default contract, or none when it has no default contract. A contact of the old company is removed unless contactID names one of the new company.'
+          description: 'Contact ID for the ticket, a contact of the ticket\'s company; null removes the contact.'
         },
         contractID: {
           type: ['number', 'null'],
-          description: 'Contract ID for the ticket. Must be an active contract of the ticket\'s company (the new one when companyID is given). Leave it out on a move to use the new company\'s default contract; null removes the contract.'
+          description: 'Contract ID for the ticket. Must be an active contract of the ticket\'s company; null removes the contract.'
         },
         queueID: {
           type: ['number', 'null'],
@@ -830,6 +825,40 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         }
       },
       required: ['ticketId']
+    }
+  },
+  {
+    name: 'autotask_move_ticket',
+    description: 'Move a ticket to another company. Works like the Autotask UI: unless contractID is given, the ticket\'s contract becomes the new company\'s default contract (its active contract marked default), or no contract when the new company has none. ' +
+      'A contact, configuration item or company location of the old company is removed from the ticket (pass contactID to set a contact of the new company). ' +
+      'The new company must exist and be active, and a ticket that belongs to a project cannot move. ' +
+      'The result states the old and new company, contract and queue. autotask_get_company_default_contract shows the contract a move would set. ' +
+      'Kept apart from autotask_update_ticket so moving tickets between companies can be granted on its own.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: {
+          type: 'number',
+          description: 'The ID of the ticket to move'
+        },
+        companyID: {
+          type: 'number',
+          description: 'The company to move the ticket to'
+        },
+        contractID: {
+          type: ['number', 'null'],
+          description: 'Contract ID, an active contract of the new company. Leave it out to use the new company\'s default contract; null for no contract.'
+        },
+        contactID: {
+          type: ['number', 'null'],
+          description: 'A contact of the new company to set on the ticket. Leave it out and the old company\'s contact is removed.'
+        },
+        queueID: {
+          type: ['number', 'null'],
+          description: 'Queue ID to put the ticket in as part of the move (see autotask_list_queues). Leave it out to keep the queue.'
+        }
+      },
+      required: ['ticketId', 'companyID']
     }
   },
   {
@@ -3942,7 +3971,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets',
-    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_add_attachments', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
+    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_move_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_add_attachments', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
   },
   projects: {
     description: 'Search and create projects, tasks, phases, and project notes',

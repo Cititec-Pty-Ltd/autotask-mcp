@@ -454,7 +454,8 @@ The server provides 128 tools for interacting with Autotask:
 - `autotask_search_tickets` - Search tickets with filters
 - `autotask_get_ticket_details` - Get a ticket by ID: description, status/priority/queue, company, contact, assignee, dates, linked configuration item, resolution, custom fields (UDFs), recent notes and the full record (`fullDetails: true` for untruncated text and all UDFs)
 - `autotask_create_ticket` - Create new ticket
-- `autotask_update_ticket` - Update a ticket. `companyID` moves it to another company like the Autotask UI does: the contract becomes the new company's default contract (or none when it has no default), and a contact, configuration item or location of the old company is removed. Also `contractID` and `queueID`. The result states old and new company, contract and queue
+- `autotask_update_ticket` - Update a ticket, including `contractID` and `queueID` (checked against the ticket's company) and `resolution`. It does not change the company: that is `autotask_move_ticket`
+- `autotask_move_ticket` - Move a ticket to another company like the Autotask UI does: the contract becomes the new company's default contract (or none when it has no default), and a contact, configuration item or location of the old company is removed. Optional `contractID`, `contactID`, `queueID`. The result states old and new company, contract and queue. A tool of its own so it can be granted separately
 - `autotask_merge_ticket` - Merge one ticket into another (not Autotask's native merge, which the API does not offer; Autotask shows no merge link): moves the source to the target's company if needed, copies its description, notes and file attachments to the target, adds a "Merged into" note to the source and completes it. Safe to run again after a partial failure
 - `autotask_preview_ticket_merge` - Read-only: what `autotask_merge_ticket` would do, or why it would refuse
 

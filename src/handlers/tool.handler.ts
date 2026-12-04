@@ -1569,6 +1569,57 @@ export class AutotaskToolHandler {
   }
 
   /**
+   * Shared by autotask_update_ticket and autotask_move_ticket: companyID,
+   * contractID and queueID are planned against the current ticket (a company
+   * change also sets the new company's default contract and drops a contact,
+   * configuration item or location of the old company).
+   */
+  private async updateTicketWithPlan(a: Record<string, any>): Promise<{ result: any; message: string; extra?: Record<string, unknown> }> {
+    const s = this.autotaskService;
+    const { ticketId, ...rest } = a;
+    const payload = buildTicketPayload(rest);
+    // companyID, contractID and queueID are planned against the current
+    // ticket: a company change also sets the new company's default
+    // contract and drops a contact, configuration item or location of
+    // the old company (Autotask's API does none of this by itself).
+    const moving = rest.companyID !== undefined || rest.contractID !== undefined || rest.queueID !== undefined;
+    let plan: TicketChangePlan | undefined;
+    let ticketNumber: string | undefined;
+    if (moving) {
+      const ops = new TicketOps(s, this.picklistCache);
+      const ticket = await ops.loadTicket(ticketId);
+      ticketNumber = ticket.ticketNumber;
+      plan = await ops.planTicketChange(ticket, {
+        companyID: rest.companyID,
+        contractID: rest.contractID,
+        queueID: rest.queueID,
+        contactID: rest.contactID,
+      });
+      // The plan decides these: only what actually changes is sent.
+      delete payload.companyID;
+      delete payload.queueID;
+      if (plan.company) delete payload.contactID;
+      Object.assign(payload, plan.payload);
+    }
+    await this.fillAssignedResourceRole(payload, rest.assignedResourceRoleName);
+    await s.updateTicket(ticketId, payload);
+    if (!plan || plan.lines.length === 0) {
+      return { result: ticketId, message: `Successfully updated ticket ${ticketId}` };
+    }
+    const changes: Record<string, unknown> = {};
+    if (plan.company) changes.company = plan.company;
+    if (plan.contract) changes.contract = plan.contract;
+    if (plan.queue) changes.queue = plan.queue;
+    if (plan.contact) changes.contact = plan.contact;
+    if (plan.cleared.length) changes.cleared = plan.cleared;
+    return {
+      result: ticketId,
+      message: `Updated ticket ${ticketNumber ?? ticketId} (ID ${ticketId}). ${plan.lines.join(' ')}`,
+      extra: { changes },
+    };
+  }
+
+  /**
    * Dispatch table: maps tool names to handler functions
    */
   private getDispatchTable(): Map<string, (args: any) => Promise<{ result: any; message: string; extra?: Record<string, unknown> }>> {
@@ -1725,47 +1776,24 @@ export class AutotaskToolHandler {
         return { result: id, message, extra: { ticket: created } };
       }],
       ['autotask_update_ticket', async (a) => {
-        const { ticketId, ...rest } = a;
-        const payload = buildTicketPayload(rest);
-        // companyID, contractID and queueID are planned against the current
-        // ticket: a company change also sets the new company's default
-        // contract and drops a contact, configuration item or location of
-        // the old company (Autotask's API does none of this by itself).
-        const moving = rest.companyID !== undefined || rest.contractID !== undefined || rest.queueID !== undefined;
-        let plan: TicketChangePlan | undefined;
-        let ticketNumber: string | undefined;
-        if (moving) {
-          const ops = new TicketOps(s, this.picklistCache);
-          const ticket = await ops.loadTicket(ticketId);
-          ticketNumber = ticket.ticketNumber;
-          plan = await ops.planTicketChange(ticket, {
-            companyID: rest.companyID,
-            contractID: rest.contractID,
-            queueID: rest.queueID,
-            contactID: rest.contactID,
-          });
-          // The plan decides these: only what actually changes is sent.
-          delete payload.companyID;
-          delete payload.queueID;
-          if (plan.company) delete payload.contactID;
-          Object.assign(payload, plan.payload);
+        // Moving to another company is autotask_move_ticket, a tool of its
+        // own so it can be granted separately (e.g. to admins only).
+        if (a.companyID !== undefined && a.companyID !== null) {
+          throw new Error(
+            'autotask_update_ticket does not move a ticket to another company, so nothing was changed. ' +
+            'Use autotask_move_ticket (ticketId, companyID, optionally contractID, contactID, queueID).'
+          );
         }
-        await this.fillAssignedResourceRole(payload, rest.assignedResourceRoleName);
-        await s.updateTicket(ticketId, payload);
-        if (!plan || plan.lines.length === 0) {
-          return { result: ticketId, message: `Successfully updated ticket ${ticketId}` };
+        return this.updateTicketWithPlan(a);
+      }],
+      ['autotask_move_ticket', async (a) => {
+        const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
+        const companyID = requireId(a, 'companyID', 'Find the company with autotask_search_companies.');
+        const move: Record<string, any> = { ticketId, companyID };
+        for (const field of ['contractID', 'contactID', 'queueID'] as const) {
+          if (a[field] !== undefined) move[field] = a[field];
         }
-        const changes: Record<string, unknown> = {};
-        if (plan.company) changes.company = plan.company;
-        if (plan.contract) changes.contract = plan.contract;
-        if (plan.queue) changes.queue = plan.queue;
-        if (plan.contact) changes.contact = plan.contact;
-        if (plan.cleared.length) changes.cleared = plan.cleared;
-        return {
-          result: ticketId,
-          message: `Updated ticket ${ticketNumber ?? ticketId} (ID ${ticketId}). ${plan.lines.join(' ')}`,
-          extra: { changes },
-        };
+        return this.updateTicketWithPlan(move);
       }],
       ['autotask_complete_ticket', async (a) => {
         const ticketId = requireId(a, 'ticketId', 'Find the ticket with autotask_search_tickets.');
