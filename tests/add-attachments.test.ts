@@ -46,9 +46,10 @@ const PARENTS: Record<string, { entity: string; id: number; record: Record<strin
 
 /**
  * A fake Autotask. GET of a known parent returns it, anything else 404. Each attachment POST
- * gets the next item ID, unless its title is in `failTitles` (HTTP 500 then).
+ * gets the next item ID, unless its title is in `failTitles`: that HTTP status, or 0 for a
+ * network error.
  */
-function fakeAutotask(failTitles: string[] = []): Call[] {
+function fakeAutotask(failTitles: Record<string, number> = {}): Call[] {
   const calls: Call[] = [];
   let nextId = 500;
   jest.spyOn(global, 'fetch' as any).mockImplementation(async (url: any, init: any) => {
@@ -63,7 +64,9 @@ function fakeAutotask(failTitles: string[] = []): Call[] {
       return p ? respond(200, { item: p.record }) : respond(404, { errors: ['Not found'] });
     }
     if (method === 'POST' && /^\/(Tickets|TicketNotes|TimeEntries)\/\d+\/Attachments$/.test(path)) {
-      if (failTitles.includes(body.title)) return respond(500, { errors: ['File type not allowed'] });
+      const fail = failTitles[body.title];
+      if (fail === 0) throw new TypeError('fetch failed');
+      if (fail !== undefined) return respond(fail, { errors: ['File type not allowed'] });
       return respond(200, { itemId: nextId++ });
     }
     // Name look-ups by the response formatter.
@@ -152,7 +155,7 @@ describe('autotask_add_attachments: each parent type', () => {
 
 describe('autotask_add_attachments: failures', () => {
   test('one file failing does not stop the others; each POST is sent once', async () => {
-    const calls = fakeAutotask(['bad.exe']);
+    const calls = fakeAutotask({ 'bad.exe': 400 });
     const files = [FILE_A, { title: 'bad.exe', data: b64('MZ') }, FILE_B];
     const result = await handler().callTool('autotask_add_attachments', { parentType: 'ticket', parentId: 1001, files });
 
@@ -167,6 +170,24 @@ describe('autotask_add_attachments: failures', () => {
     expect(out.data.files[2]).toMatchObject({ outcome: 'added', attachmentId: 501 });
     expect(out.message).toContain('Added 2 of 3 attachments');
     expect(out.message).toContain('1 failed');
+    expect(out.data.files[1].maybeSaved).toBeUndefined();
+    expect(out.message).toContain('Autotask refused the failed files, so they were not saved.');
+  });
+
+  test.each([
+    ['ticket', 'HTTP 500', 500, "check the ticket's attachments with autotask_search_ticket_attachments"],
+    ['ticket_note', 'a network error', 0, "check the ticket note's attachments with autotask_search_ticket_note_attachments"],
+    ['time_entry', 'HTTP 503', 503, "check the time entry's attachments in Autotask"],
+  ])('%s, %s: the file may have been saved, so the result says to check before resending', async (parentType, _what, status, check) => {
+    fakeAutotask({ 'maybe.pdf': status });
+    const files = [FILE_A, { title: 'maybe.pdf', data: b64('%PDF') }];
+    const result = await handler().callTool('autotask_add_attachments', { parentType, parentId: PARENTS[parentType].id, files });
+    const out = parse(result);
+    expect(out.data).toMatchObject({ added: 1, failed: 1 });
+    expect(out.data.files[1]).toMatchObject({ title: 'maybe.pdf', outcome: 'failed', maybeSaved: true });
+    expect(out.message).toContain('1 of the failed files (maybeSaved: true) may have been saved anyway');
+    expect(out.message).toContain(check);
+    expect(out.message).not.toContain('not saved');
   });
 
   test('a missing parent is refused after one read, nothing uploaded', async () => {
@@ -234,7 +255,7 @@ describe('autotask_add_attachments: the file content is never echoed', () => {
         lines.push(args.map(a => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
       });
     }
-    fakeAutotask(['bad.exe']);
+    fakeAutotask({ 'bad.exe': 400 });
     const secret = b64('confidential file content that must not be echoed anywhere at all');
     const files = [{ title: 'a.txt', data: secret }, { title: 'bad.exe', data: secret }];
 

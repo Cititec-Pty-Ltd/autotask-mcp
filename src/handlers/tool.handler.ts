@@ -261,6 +261,13 @@ function attachmentErrorText(error: unknown): string {
   return text.length > 300 ? text.slice(0, 297) + '...' : text;
 }
 
+/** The read tool that lists a parent's attachments, to check an upload with no clear outcome. */
+const ATTACHMENT_SEARCH_TOOL: Record<AttachmentParentType, string | undefined> = {
+  ticket: 'autotask_search_ticket_attachments',
+  ticket_note: 'autotask_search_ticket_note_attachments',
+  time_entry: undefined,
+};
+
 /** How an attachment parent is named in messages: the ticket number, or the record and its ticket. */
 function attachmentParentLabel(parentType: AttachmentParentType, parentId: number, record: Record<string, any>): string {
   if (parentType === 'ticket') {
@@ -2447,7 +2454,9 @@ export class AutotaskToolHandler {
           throw new Error(`No ${what} found with ID ${parentId}. Nothing was uploaded.`);
         }
         const parentLabel = attachmentParentLabel(parentType, parentId, record);
-        const results: Array<{ title: string; sizeBytes: number; outcome: 'added' | 'failed'; attachmentId?: number; error?: string }> = [];
+        const results: Array<{
+          title: string; sizeBytes: number; outcome: 'added' | 'failed'; attachmentId?: number; error?: string; maybeSaved?: boolean;
+        }> = [];
         // In order, one POST each; a failure is recorded and the next file still goes.
         for (const f of files) {
           try {
@@ -2460,15 +2469,31 @@ export class AutotaskToolHandler {
             }, 'autotask_add_attachments');
             results.push({ title: f.title, sizeBytes: f.sizeBytes, outcome: 'added', attachmentId });
           } catch (error) {
-            results.push({ title: f.title, sizeBytes: f.sizeBytes, outcome: 'failed', error: attachmentErrorText(error) });
+            // Autotask answered 4xx (429 included) or the local rate-limit gate refused it: not
+            // saved. Anything else (5xx, network error, timeout, no attachment ID in the reply)
+            // may have been saved, so it must be checked before it is sent again.
+            const status = vendorStatus(error);
+            const rejected = error instanceof AutotaskRateLimitError || (status !== undefined && status >= 400 && status < 500);
+            results.push({
+              title: f.title, sizeBytes: f.sizeBytes, outcome: 'failed', error: attachmentErrorText(error),
+              ...(rejected ? {} : { maybeSaved: true }),
+            });
           }
         }
         const added = results.filter(r => r.outcome === 'added').length;
         const failed = results.length - added;
-        const message = failed === 0
+        const maybeSaved = results.filter(r => r.maybeSaved).length;
+        const check = ATTACHMENT_SEARCH_TOOL[parentType];
+        let message = failed === 0
           ? `Added ${added} attachment${added === 1 ? '' : 's'} to ${parentLabel}.`
           : `Added ${added} of ${results.length} attachments to ${parentLabel}; ${failed} failed (see files[].error). ` +
-            'Sending the call again would add the files that were added again: send only the failed ones.';
+            'Do not send the whole call again: the files that were added would be added again.';
+        if (maybeSaved > 0) {
+          message += ` ${maybeSaved} of the failed files (maybeSaved: true) may have been saved anyway (no clear answer from Autotask): ` +
+            `check the ${what}'s attachments${check ? ` with ${check}` : ' in Autotask'} before sending them again.`;
+        } else if (failed > 0) {
+          message += ' Autotask refused the failed files, so they were not saved.';
+        }
         return {
           result: {
             parent: { type: parentType, id: parentId, label: parentLabel },
