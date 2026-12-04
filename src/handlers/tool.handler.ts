@@ -513,18 +513,20 @@ export class AutotaskToolHandler {
   private enhanceConcurrency: number;
   private defaultQueueId: number | undefined;
   private defaultBillingCodeId: number | undefined;
+  private defaultPriority: number | undefined;
 
   constructor(
     autotaskService: AutotaskService,
     logger: Logger,
     lazyLoading = false,
-    options: { defaultQueueId?: number | undefined; defaultBillingCodeId?: number | undefined } = {}
+    options: { defaultQueueId?: number | undefined; defaultBillingCodeId?: number | undefined; defaultPriority?: number | undefined } = {}
   ) {
     this.autotaskService = autotaskService;
     this.logger = logger;
     this.lazyLoading = lazyLoading;
     this.defaultQueueId = options.defaultQueueId;
     this.defaultBillingCodeId = options.defaultBillingCodeId;
+    this.defaultPriority = options.defaultPriority;
     this.enhanceConcurrency = resolveEnhanceConcurrency(process.env.AUTOTASK_ENHANCE_CONCURRENCY);
     // Keyed by the tenant (hashed API username), so cached field info is
     // shared across this tenant's per-request handlers and never across
@@ -1699,6 +1701,11 @@ export class AutotaskToolHandler {
         // work type. An explicit billingCodeID, including null, always wins.
         const usedDefaultWorkType = payload.billingCodeID === undefined && this.defaultBillingCodeId !== undefined;
         if (usedDefaultWorkType) payload.billingCodeID = this.defaultBillingCodeId;
+        // AUTOTASK_DEFAULT_PRIORITY (env mode): only when the caller gave no
+        // priority. It comes before the tenant's own default priority, which
+        // fillTicketDefaults() still uses when this is unset.
+        const usedDefaultPriority = (payload.priority === undefined || payload.priority === null) && this.defaultPriority !== undefined;
+        if (usedDefaultPriority) payload.priority = this.defaultPriority;
         await this.fillAssignedResourceRole(payload, a.assignedResourceRoleName);
         const filled = await this.fillTicketDefaults(payload);
         const id = await s.createTicket(payload);
@@ -1713,6 +1720,7 @@ export class AutotaskToolHandler {
           defaultWorkTypeUsed: usedDefaultWorkType,
           defaultBillingCodeId: this.defaultBillingCodeId,
         });
+        if (usedDefaultPriority) message += ` Default priority used (priority ${this.defaultPriority}).`;
         if (filled.length) message += ` Autotask defaults used: ${filled.join(', ')}.`;
         return { result: id, message, extra: { ticket: created } };
       }],
@@ -2030,6 +2038,29 @@ export class AutotaskToolHandler {
             a.roleID = a.roleName
               ? await s.resolveRoleForResource(a.resourceID, a.roleName)
               : await this.resolveTimeEntryRoleID(a);
+          }
+          // Autotask refuses a Service-ticket time entry without a start and
+          // end ("TimeEntries for Service tickets require a start and stop
+          // time"). Fill them the way autotask_complete_ticket does: one
+          // given, the other from hoursWorked; neither given, end now when
+          // dateWorked is today. Both given are sent exactly as before, and so
+          // is another day with neither (non-Service tickets accept that).
+          const hasStart = a.startDateTime !== undefined && a.startDateTime !== null;
+          const hasEnd = a.endDateTime !== undefined && a.endDateTime !== null;
+          if (a.ticketID && !(hasStart && hasEnd)) {
+            // "Today" within a day either way, as completeTicketTimes() reads
+            // it: dateWorked is the person's local date, the server runs in UTC.
+            const now = this.now();
+            const day = Date.parse(`${a.dateWorked}T00:00:00Z`);
+            const isToday = Math.abs(day - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) <= 24 * 3600 * 1000;
+            if (hasStart || hasEnd || isToday) {
+              if (typeof a.hoursWorked !== 'number' || !Number.isFinite(a.hoursWorked) || a.hoursWorked <= 0 || a.hoursWorked > 24) {
+                throw new Error('hoursWorked must be a number above 0 and at most 24.');
+              }
+              const times = completeTicketTimes(a.startDateTime, a.endDateTime, a.hoursWorked, a.dateWorked, now);
+              a.startDateTime = times.start;
+              a.endDateTime = times.end;
+            }
           }
         }
         delete a.roleName;
