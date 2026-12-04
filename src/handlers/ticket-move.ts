@@ -12,7 +12,7 @@
 // with no default contract leaves the ticket without a contract. An explicit
 // contractID always wins and must belong to the ticket's (new) company.
 
-import type { AutotaskService } from '../services/autotask.service.js';
+import { MAX_ATTACHMENT_BYTES, type AutotaskService } from '../services/autotask.service.js';
 import { AUTOTASK_MAX_PAGE_SIZE } from '../services/autotask-http.js';
 import type { FieldInfo, PicklistCache, PicklistValue } from '../services/picklist.cache.js';
 import type { AutotaskContract, AutotaskTicket, AutotaskTicketAttachment, AutotaskTicketNote } from '../types/autotask.js';
@@ -40,7 +40,7 @@ export type TicketOpsPicklists = Pick<PicklistCache, 'getFields'>;
 const DEFAULT_NOTE_DESCRIPTION_MAX = 32000;
 const DEFAULT_NOTE_TITLE_MAX = 250;
 /** Autotask's ticket attachment limit, as enforced by createTicketAttachment. */
-export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+export { MAX_ATTACHMENT_BYTES };
 /**
  * Notes and attachments are read with one child query, which returns at most
  * one page (AUTOTASK_MAX_PAGE_SIZE records). A full page means the list may be

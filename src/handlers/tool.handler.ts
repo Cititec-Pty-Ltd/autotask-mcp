@@ -2,14 +2,14 @@ import { Server } from "@modelcontextprotocol/server";
 
 // Autotask Tool Handler
 // Handles MCP tool calls for Autotask operations (search, create, update)
-import { AutotaskService } from '../services/autotask.service.js';
+import { AutotaskService, ATTACHMENT_PARENTS, decodeAttachmentSize, type AttachmentParentType } from '../services/autotask.service.js';
 import { AutotaskRateLimitError } from '../services/autotask-http.js';
 import { PicklistCache, type FieldInfo, PicklistValue } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
 import { formatCompactResponse, detectEntityType, COMPACT_SEARCH_TOOLS } from '../utils/response.formatter.js';
 import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
-import { TOOL_DEFINITIONS, TOOL_CATEGORIES, CHECKLIST_LIBRARY_MAX_ITEMS } from './tool.definitions.js';
+import { TOOL_DEFINITIONS, TOOL_CATEGORIES, CHECKLIST_LIBRARY_MAX_ITEMS, ADD_ATTACHMENTS_MAX_FILES, ADD_ATTACHMENTS_MAX_TOTAL_BYTES } from './tool.definitions.js';
 import {
   buildTicketCard,
   fetchRecentTicketNotes,
@@ -156,6 +156,126 @@ function requireId(args: Record<string, any>, field: string, hint: string): numb
     throw new Error(`${field} must be a positive integer ID (got ${JSON.stringify(value)}). ${hint}`);
   }
   return value;
+}
+
+/**
+ * A copy of tool arguments that is safe to log: every string `data` field (base64 file
+ * content, at any depth) is replaced by its length.
+ */
+export function redactArgsForLog(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactArgsForLog);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = k === 'data' && typeof v === 'string' ? `[${v.length} characters omitted]` : redactArgsForLog(v);
+  }
+  return out;
+}
+
+/** One validated file of an autotask_add_attachments call. */
+export interface AttachmentUpload {
+  title: string;
+  fullPath: string;
+  contentType?: string | undefined;
+  data: string;
+  sizeBytes: number;
+}
+
+// Control characters (including line breaks) in a title, file name or MIME type.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const ATTACHMENT_TEXT_MAX = 255;   // title and fullPath
+const CONTENT_TYPE_MAX = 100;      // contentType
+// eslint-disable-next-line no-control-regex
+const CONTENT_TYPE_RE = /^[\w.+-]+\/[\w.+-]+(\s*;[^\u0000-\u001f\u007f]*)?$/;
+
+/**
+ * Check every argument of autotask_add_attachments before anything is sent. Throws on the
+ * first problem, naming the file by its position and title, never its content.
+ */
+export function validateAttachmentUploads(
+  args: Record<string, any>
+): { parentType: AttachmentParentType; parentId: number; publish: 1 | 2; files: AttachmentUpload[]; totalBytes: number } {
+  const parentType = args.parentType;
+  if (typeof parentType !== 'string' || !Object.prototype.hasOwnProperty.call(ATTACHMENT_PARENTS, parentType)) {
+    throw new Error(`parentType must be one of ${Object.keys(ATTACHMENT_PARENTS).join(', ')} (got ${JSON.stringify(parentType)}).`);
+  }
+  const parentId = requireId(args, 'parentId', 'The ID of the ticket, ticket note or time entry.');
+  const publish = args.publish ?? 1;
+  if (publish !== 1 && publish !== 2) {
+    throw new Error(`publish must be 1 (All Autotask Users) or 2 (Internal Users Only) (got ${JSON.stringify(publish)}).`);
+  }
+  const raw = args.files;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error(`files must be a list of 1 to ${ADD_ATTACHMENTS_MAX_FILES} files, each { title, data }.`);
+  }
+  if (raw.length > ADD_ATTACHMENTS_MAX_FILES) {
+    throw new Error(`Too many files: ${raw.length}. At most ${ADD_ATTACHMENTS_MAX_FILES} per call; send the rest in another call.`);
+  }
+  const files: AttachmentUpload[] = [];
+  let totalBytes = 0;
+  raw.forEach((f: any, i: number) => {
+    const where = `files[${i}]`;
+    if (!f || typeof f !== 'object' || Array.isArray(f)) throw new Error(`${where} must be an object { title, data }.`);
+    const title = typeof f.title === 'string' ? f.title.trim() : '';
+    if (!title) throw new Error(`${where}.title is required (the attachment title, usually the file name).`);
+    if (CONTROL_CHARS.test(title)) throw new Error(`${where}: title must not contain control characters or line breaks.`);
+    const named = `${where} ("${title.slice(0, 80)}")`;
+    if (title.length > ATTACHMENT_TEXT_MAX) throw new Error(`${named}: title is over ${ATTACHMENT_TEXT_MAX} characters.`);
+    if (/[\\/]/.test(title)) throw new Error(`${named}: title must be a file name without folders (no / or \\).`);
+    let fullPath = title;
+    if (f.fullPath !== undefined && f.fullPath !== null) {
+      if (typeof f.fullPath !== 'string' || !f.fullPath.trim()) throw new Error(`${named}: fullPath must be a non-empty string when given.`);
+      fullPath = f.fullPath.trim();
+      if (fullPath.length > ATTACHMENT_TEXT_MAX) throw new Error(`${named}: fullPath is over ${ATTACHMENT_TEXT_MAX} characters.`);
+      if (CONTROL_CHARS.test(fullPath)) throw new Error(`${named}: fullPath must not contain control characters or line breaks.`);
+    }
+    let contentType: string | undefined;
+    if (f.contentType !== undefined && f.contentType !== null) {
+      const ct = typeof f.contentType === 'string' ? f.contentType.trim() : '';
+      if (!ct || ct.length > CONTENT_TYPE_MAX || !CONTENT_TYPE_RE.test(ct)) {
+        throw new Error(`${named}: contentType must be a MIME type such as "application/pdf" (at most ${CONTENT_TYPE_MAX} characters).`);
+      }
+      contentType = ct;
+    }
+    if (typeof f.data !== 'string' || f.data.length === 0) throw new Error(`${named}: data (base64-encoded file content) is required.`);
+    const sizeBytes = decodeAttachmentSize(f.data, named);
+    totalBytes += sizeBytes;
+    files.push({ title, fullPath, contentType, data: f.data, sizeBytes });
+  });
+  if (totalBytes > ADD_ATTACHMENTS_MAX_TOTAL_BYTES) {
+    throw new Error(
+      `The files total ${totalBytes} bytes, over the ${ADD_ATTACHMENTS_MAX_TOTAL_BYTES}-byte limit per call ` +
+      '(Autotask refuses attachment uploads for five minutes after that many bytes in five minutes). Send fewer files per call.'
+    );
+  }
+  return { parentType: parentType as AttachmentParentType, parentId, publish, files, totalBytes };
+}
+
+/** An upload error made safe to return: one line, at most 300 characters, no long base64 runs. */
+function attachmentErrorText(error: unknown): string {
+  const text = (error instanceof Error ? error.message : String(error))
+    .replace(/[A-Za-z0-9+/=]{100,}/g, '[...]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > 300 ? text.slice(0, 297) + '...' : text;
+}
+
+/** The read tool that lists a parent's attachments, to check an upload with no clear outcome. */
+const ATTACHMENT_SEARCH_TOOL: Record<AttachmentParentType, string | undefined> = {
+  ticket: 'autotask_search_ticket_attachments',
+  ticket_note: 'autotask_search_ticket_note_attachments',
+  time_entry: undefined,
+};
+
+/** How an attachment parent is named in messages: the ticket number, or the record and its ticket. */
+function attachmentParentLabel(parentType: AttachmentParentType, parentId: number, record: Record<string, any>): string {
+  if (parentType === 'ticket') {
+    return record.ticketNumber ? `ticket ${record.ticketNumber} (ID ${parentId})` : `ticket ${parentId}`;
+  }
+  const what = ATTACHMENT_PARENTS[parentType].label;
+  const ticket = typeof record.ticketID === 'number' ? ` on ticket ${record.ticketID}` : '';
+  return `${what} ${parentId}${ticket}`;
 }
 
 /**
@@ -2321,6 +2441,72 @@ export class AutotaskToolHandler {
         });
         return { result: id, message: `Successfully created ticket attachment with ID: ${id}` };
       }],
+      ['autotask_add_attachments', async (a) => {
+        // Every argument is checked before anything is sent. `data` (base64 file content)
+        // is never logged or returned: only titles and sizes.
+        const { parentType, parentId, publish, files, totalBytes } = validateAttachmentUploads(a);
+        const what = ATTACHMENT_PARENTS[parentType].label;
+        this.logger.info(
+          `autotask_add_attachments invoked: parentType=${parentType} parentId=${parentId} files=${files.length} bytes=${totalBytes}`
+        );
+        const record = await s.getAttachmentParent(parentType, parentId);
+        if (!record) {
+          throw new Error(`No ${what} found with ID ${parentId}. Nothing was uploaded.`);
+        }
+        const parentLabel = attachmentParentLabel(parentType, parentId, record);
+        const results: Array<{
+          title: string; sizeBytes: number; outcome: 'added' | 'failed'; attachmentId?: number; error?: string; maybeSaved?: boolean;
+        }> = [];
+        // In order, one POST each; a failure is recorded and the next file still goes.
+        for (const f of files) {
+          try {
+            const attachmentId = await s.createAttachment(parentType, parentId, {
+              title: f.title,
+              fullPath: f.fullPath,
+              data: f.data,
+              ...(f.contentType ? { contentType: f.contentType } : {}),
+              publish,
+            }, 'autotask_add_attachments');
+            results.push({ title: f.title, sizeBytes: f.sizeBytes, outcome: 'added', attachmentId });
+          } catch (error) {
+            // Autotask answered 4xx (429 included) or the local rate-limit gate refused it: not
+            // saved. Anything else (5xx, network error, timeout, no attachment ID in the reply)
+            // may have been saved, so it must be checked before it is sent again.
+            const status = vendorStatus(error);
+            const rejected = error instanceof AutotaskRateLimitError || (status !== undefined && status >= 400 && status < 500);
+            results.push({
+              title: f.title, sizeBytes: f.sizeBytes, outcome: 'failed', error: attachmentErrorText(error),
+              ...(rejected ? {} : { maybeSaved: true }),
+            });
+          }
+        }
+        const added = results.filter(r => r.outcome === 'added').length;
+        const failed = results.length - added;
+        const maybeSaved = results.filter(r => r.maybeSaved).length;
+        const check = ATTACHMENT_SEARCH_TOOL[parentType];
+        let message = failed === 0
+          ? `Added ${added} attachment${added === 1 ? '' : 's'} to ${parentLabel}.`
+          : `Added ${added} of ${results.length} attachments to ${parentLabel}; ${failed} failed (see files[].error). ` +
+            'Do not send the whole call again: the files that were added would be added again.';
+        if (maybeSaved > 0) {
+          message += ` ${maybeSaved} of the failed files (maybeSaved: true) may have been saved anyway (no clear answer from Autotask): ` +
+            `check the ${what}'s attachments${check ? ` with ${check}` : ' in Autotask'} before sending them again.`;
+        } else if (failed > 0) {
+          message += ' Autotask refused the failed files, so they were not saved.';
+        }
+        return {
+          result: {
+            parent: { type: parentType, id: parentId, label: parentLabel },
+            publish,
+            requested: results.length,
+            added,
+            failed,
+            totalBytes,
+            files: results,
+          },
+          message,
+        };
+      }],
 
       // Expense Reports
       ['autotask_get_expense_report', async (a) => {
@@ -2690,7 +2876,7 @@ export class AutotaskToolHandler {
     // at each of the ~20 individual read sites across this file — every
     // handler below can keep reading whichever key it already used.
     const args = normalizeCompanyIdAlias(rawArgs);
-    this.logger.debug(`Calling tool: ${name}`, args);
+    this.logger.debug(`Calling tool: ${name}`, redactArgsForLog(args));
 
     try {
       const handler = this.getDispatchTable().get(name);

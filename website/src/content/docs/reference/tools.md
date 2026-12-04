@@ -91,6 +91,7 @@ The Autotask MCP Server exposes 39 tools organized by entity type.
 | `autotask_search_ticket_attachments` | Search attachments on a ticket | `ticketId` (required) |
 | `autotask_get_ticket_note_attachment` | Get an attachment on a ticket note (e.g. a pasted screenshot) | `ticketNoteId`, `attachmentId` (both required) |
 | `autotask_search_ticket_note_attachments` | Search attachments on a ticket note | `ticketNoteId` (required) |
+| `autotask_add_attachments` | Write. Upload 1 to 10 files to a ticket, ticket note or time entry, each its own attachment (3 MB per file, 5,000,000 bytes per call; not idempotent) | `parentType` (`ticket`, `ticket_note`, `time_entry`), `parentId`, `files` (`title`, `data` base64; optional `fullPath`, `contentType`), all required; `publish` (1 all users, default; 2 internal only) |
 
 ## Financial
 

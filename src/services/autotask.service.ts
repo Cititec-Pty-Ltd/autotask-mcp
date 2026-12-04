@@ -77,6 +77,43 @@ export const TIME_ENTRY_CONTRACT_TYPE_MAX = 500;
 /** The most words a ticket `title` or `text` search takes (one filter clause per word). */
 export const TICKET_SEARCH_MAX_WORDS = 10;
 
+/** Autotask's per-file attachment limit as this server enforces it (the API documents about 6 to 7 MB). */
+export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+
+/** Records a file attachment can be added to, and the parent entity of each attachment create. */
+export type AttachmentParentType = 'ticket' | 'ticket_note' | 'time_entry';
+export const ATTACHMENT_PARENTS: Record<AttachmentParentType, { entity: string; label: string }> = {
+  ticket: { entity: 'Tickets', label: 'ticket' },
+  ticket_note: { entity: 'TicketNotes', label: 'ticket note' },
+  time_entry: { entity: 'TimeEntries', label: 'time entry' },
+};
+
+/**
+ * Decoded size in bytes of base64 attachment content. Throws `<label>: ...` when it is not
+ * valid base64, decodes to nothing, or is over MAX_ATTACHMENT_BYTES. Never echoes the data.
+ */
+export function decodeAttachmentSize(data: string, label: string): number {
+  let decodedLength: number;
+  try {
+    const buf = Buffer.from(data, 'base64');
+    if (buf.toString('base64').replace(/=+$/, '') !== data.replace(/\s+/g, '').replace(/=+$/, '')) {
+      throw new Error('invalid base64');
+    }
+    decodedLength = buf.length;
+  } catch {
+    throw new Error(`${label}: \`data\` is not valid base64-encoded content`);
+  }
+  if (decodedLength === 0) {
+    throw new Error(`${label}: decoded attachment is empty`);
+  }
+  if (decodedLength > MAX_ATTACHMENT_BYTES) {
+    throw new Error(
+      `${label}: attachment is ${decodedLength} bytes which exceeds the Autotask 3MB (${MAX_ATTACHMENT_BYTES} byte) per-file attachment limit`
+    );
+  }
+  return decodedLength;
+}
+
 /**
  * Split a ticket `title` / `text` search into words. Blank or missing input
  * is no filter; more than TICKET_SEARCH_MAX_WORDS words is refused rather than
@@ -2604,57 +2641,65 @@ export class AutotaskService {
     ticketId: number,
     data: AutotaskTicketAttachmentCreateRequest
   ): Promise<number> {
-    const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3 MB
+    return this.createAttachment('ticket', ticketId, data, 'createTicketAttachment');
+  }
 
+  /**
+   * Read the record a new attachment would be added to (GET /Tickets/{id},
+   * /TicketNotes/{id} or /TimeEntries/{id}); null when it does not exist.
+   */
+  async getAttachmentParent(
+    parentType: AttachmentParentType,
+    parentId: number
+  ): Promise<Record<string, any> | null> {
+    const http = await this.ensureClient();
+    return http.get<Record<string, any>>(ATTACHMENT_PARENTS[parentType].entity, parentId);
+  }
+
+  /**
+   * Upload one file attachment: POST /Tickets/{id}/Attachments, /TicketNotes/{id}/Attachments
+   * or /TimeEntries/{id}/Attachments (TicketAttachments, TicketNoteAttachments,
+   * TimeEntryAttachments). Validated before anything is sent; the file bytes are never logged.
+   */
+  async createAttachment(
+    parentType: AttachmentParentType,
+    parentId: number,
+    data: AutotaskTicketAttachmentCreateRequest,
+    label = 'createAttachment'
+  ): Promise<number> {
     if (!data || typeof data.data !== 'string' || data.data.length === 0) {
-      throw new Error('createTicketAttachment: `data` (base64-encoded file content) is required');
+      throw new Error(`${label}: \`data\` (base64-encoded file content) is required`);
     }
     if (!data.title) {
-      throw new Error('createTicketAttachment: `title` is required');
+      throw new Error(`${label}: \`title\` is required`);
     }
-
-    let decodedLength: number;
-    try {
-      const buf = Buffer.from(data.data, 'base64');
-      if (buf.toString('base64').replace(/=+$/, '') !== data.data.replace(/\s+/g, '').replace(/=+$/, '')) {
-        throw new Error('invalid base64');
-      }
-      decodedLength = buf.length;
-    } catch {
-      throw new Error('createTicketAttachment: `data` is not valid base64-encoded content');
-    }
-
-    if (decodedLength === 0) {
-      throw new Error('createTicketAttachment: decoded attachment is empty');
-    }
-    if (decodedLength > MAX_ATTACHMENT_BYTES) {
-      throw new Error(
-        `createTicketAttachment: attachment is ${decodedLength} bytes which exceeds the Autotask 3MB (${MAX_ATTACHMENT_BYTES} byte) limit for ticket attachments`
-      );
-    }
+    const decodedLength = decodeAttachmentSize(data.data, label);
+    const parent = ATTACHMENT_PARENTS[parentType];
 
     const http = await this.ensureClient();
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       title: data.title,
       fullPath: data.fullPath || data.title,
       data: data.data,
       attachmentType: data.attachmentType || 'FILE_ATTACHMENT',
       contentType: data.contentType,
       publish: data.publish ?? 1,
-      parentId: ticketId,
-      parentType: 4 // Ticket
+      parentId,
     };
+    // Sent on ticket attachments as before. The parent is the URL; parentType is read-only
+    // in Autotask's model, so it is not sent for the other parents.
+    if (parentType === 'ticket') payload.parentType = 4;
 
     try {
       this.logger.info(
-        `Creating ticket attachment - ticketId=${ticketId} title="${data.title}" bytes=${decodedLength}`
+        `Creating ${parent.label} attachment - parentId=${parentId} title="${data.title}" bytes=${decodedLength}`
       );
-      const id = await http.childCreate('Tickets', ticketId, 'Attachments', payload);
-      this.logger.info(`Ticket attachment created with ID: ${id} for ticket ${ticketId}`);
+      const id = await http.childCreate(parent.entity, parentId, 'Attachments', payload);
+      this.logger.info(`${parent.label} attachment created with ID: ${id} for ${parent.label} ${parentId}`);
       return id;
     } catch (error) {
-      this.logger.error(`Failed to create ticket attachment for ticket ${ticketId}:`, error);
+      this.logger.error(`Failed to create ${parent.label} attachment for ${parent.label} ${parentId}:`, error);
       throw error;
     }
   }
