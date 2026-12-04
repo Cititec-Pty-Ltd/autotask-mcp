@@ -1,4 +1,4 @@
-// autotask_update_ticket company/contract/queue changes and autotask_merge_ticket.
+// autotask_move_ticket / autotask_update_ticket company, contract and queue changes, and autotask_merge_ticket.
 //
 // Autotask's REST API has no ticket merge, and a PATCH that changes a
 // ticket's company does not pick a contract the way the UI does. These tests
@@ -229,14 +229,14 @@ describe('Feature A: company, contract and queue on a ticket (planTicketChange)'
   });
 });
 
-describe('autotask_update_ticket (handler)', () => {
+describe('autotask_move_ticket and autotask_update_ticket (handler)', () => {
   test('a move sends only what changes and states old → new company, contract, queue and contact', async () => {
     const w = world();
     const svc = fakeService(w);
-    const r = await handler(svc).callTool('autotask_update_ticket', { ticketId: 100, companyID: 2, queueID: 11, title: 'Printer offline (moved)' });
+    const r = await handler(svc).callTool('autotask_move_ticket', { ticketId: 100, companyID: 2, queueID: 11 });
     expect(r.isError).toBeFalsy();
     expect(svc.updateTicket).toHaveBeenCalledWith(100, {
-      title: 'Printer offline (moved)', companyID: 2, contractID: 601, contactID: null, queueID: 11,
+      companyID: 2, contractID: 601, contactID: null, queueID: 11,
     });
     const body = parse(r);
     expect(body.message).toContain('Updated ticket T20990101.0001 (ID 100).');
@@ -251,8 +251,29 @@ describe('autotask_update_ticket (handler)', () => {
   test('a refused move writes nothing', async () => {
     const w = world();
     const svc = fakeService(w);
-    const r = await handler(svc).callTool('autotask_update_ticket', { ticketId: 100, companyID: 2, contractID: 501 });
+    const r = await handler(svc).callTool('autotask_move_ticket', { ticketId: 100, companyID: 2, contractID: 501 });
     expect(r.isError).toBe(true);
+    expect(svc.updateTicket).not.toHaveBeenCalled();
+  });
+
+  test('autotask_move_ticket takes only the move fields', async () => {
+    const w = world();
+    const svc = fakeService(w);
+    const r = await handler(svc).callTool('autotask_move_ticket', { ticketId: 100, companyID: 2, title: 'not a move field', priority: 1 });
+    expect(r.isError).toBeFalsy();
+    const sent = (svc.updateTicket as jest.Mock).mock.calls[0][1];
+    expect(sent.title).toBeUndefined();
+    expect(sent.priority).toBeUndefined();
+    expect(sent.companyID).toBe(2);
+  });
+
+  test('autotask_update_ticket refuses a company change and writes nothing', async () => {
+    const w = world();
+    const svc = fakeService(w);
+    const r = await handler(svc).callTool('autotask_update_ticket', { ticketId: 100, companyID: 2, title: 'x' });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('autotask_move_ticket');
+    expect(svc.getTicket).not.toHaveBeenCalled();
     expect(svc.updateTicket).not.toHaveBeenCalled();
   });
 
@@ -265,13 +286,24 @@ describe('autotask_update_ticket (handler)', () => {
     expect(parse(r).message).toBe('Successfully updated ticket 100');
   });
 
-  test('the schema advertises companyID, contractID and queueID, and the default contract rule', () => {
-    const t = TOOL_DEFINITIONS.find(d => d.name === 'autotask_update_ticket')!;
+  test('the move schema advertises companyID, contractID, contactID and queueID, and the default contract rule', () => {
+    const t = TOOL_DEFINITIONS.find(d => d.name === 'autotask_move_ticket')!;
     const props = t.inputSchema.properties as Record<string, any>;
     expect(props.companyID.type).toBe('number');
     expect(props.contractID.type).toEqual(['number', 'null']);
+    expect(props.contactID.type).toEqual(['number', 'null']);
     expect(props.queueID.type).toEqual(['number', 'null']);
+    expect((t.inputSchema as any).required).toEqual(['ticketId', 'companyID']);
     expect(t.description).toContain('default contract');
+  });
+
+  test('the update schema has no companyID and points to autotask_move_ticket', () => {
+    const t = TOOL_DEFINITIONS.find(d => d.name === 'autotask_update_ticket')!;
+    const props = t.inputSchema.properties as Record<string, any>;
+    expect(props.companyID).toBeUndefined();
+    expect(props.contractID.type).toEqual(['number', 'null']);
+    expect(props.queueID.type).toEqual(['number', 'null']);
+    expect(t.description).toContain('autotask_move_ticket');
   });
 });
 
