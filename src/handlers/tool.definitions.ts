@@ -124,6 +124,15 @@ const CHECKLIST_LIBRARY_ITEMS_PROPERTY = {
   },
 };
 
+/** Most files one autotask_add_attachments call takes. */
+export const ADD_ATTACHMENTS_MAX_FILES = 10;
+/**
+ * Most decoded bytes one autotask_add_attachments call takes, all files together: Autotask
+ * accepts at most 10,000,000 attachment bytes per five minutes, then refuses attachment
+ * uploads for five minutes.
+ */
+export const ADD_ATTACHMENTS_MAX_TOTAL_BYTES = 10_000_000;
+
 export const TOOL_DEFINITIONS: McpTool[] = [
   // Connection testing
   {
@@ -2024,6 +2033,62 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       required: ['ticketId', 'title', 'data']
     }
   },
+  {
+    name: 'autotask_add_attachments',
+    description:
+      'Write (where writes need approval, a proposal until approved). Upload 1 to ' + ADD_ATTACHMENTS_MAX_FILES + ' files to a ticket, a ticket note ' +
+      'or a time entry; each file becomes its own attachment. File content is base64 in `data`. Limits: 3 MB per file ' +
+      '(decoded) and 10,000,000 bytes for all files together (Autotask refuses attachment uploads for five minutes ' +
+      'after that many bytes in five minutes). Every argument is checked before anything is sent, and the whole call ' +
+      'is refused if one is invalid. The parent is read first and the call is refused if it does not exist. Files are ' +
+      'then uploaded in order, one request each, never retried; a file that fails does not stop the rest. The result ' +
+      'lists each file (title, size, added or failed, attachment ID or error), never the file content. Not idempotent: ' +
+      'sending the same files again adds them again.',
+    annotations: {
+      title: 'Add attachments (ticket, ticket note or time entry)',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parentType: {
+          type: 'string',
+          enum: ['ticket', 'ticket_note', 'time_entry'],
+          description: 'What the files are attached to',
+        },
+        parentId: {
+          type: 'number',
+          description: 'ID of the ticket, ticket note (autotask_search_ticket_notes) or time entry (autotask_search_time_entries)',
+        },
+        files: {
+          type: 'array',
+          minItems: 1,
+          maxItems: ADD_ATTACHMENTS_MAX_FILES,
+          description: 'The files, uploaded in this order',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'Attachment title, usually the file name (e.g. "screenshot.png"), without folders' },
+              data: { type: 'string', description: 'Base64-encoded file content, at most 3 MB decoded' },
+              fullPath: { type: 'string', description: 'Original file name; Autotask checks its extension. Default: title' },
+              contentType: { type: 'string', description: 'MIME type, e.g. "image/png" or "application/pdf" (optional)' },
+            },
+            required: ['title', 'data'],
+          },
+        },
+        publish: {
+          type: 'number',
+          enum: [1, 2],
+          description: 'Who can see the attachments: 1 = All Autotask Users (default), 2 = Internal Users Only',
+          default: 1,
+        },
+      },
+      required: ['parentType', 'parentId', 'files'],
+    },
+  },
 
   // Expense Reports tools
   {
@@ -3855,7 +3920,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets',
-    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
+    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_add_attachments', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
   },
   projects: {
     description: 'Search and create projects, tasks, phases, and project notes',
