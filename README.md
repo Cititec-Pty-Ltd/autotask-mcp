@@ -485,7 +485,7 @@ The server provides 128 tools for interacting with Autotask:
 - `autotask_get_ticket_note_attachment` - Get an attachment on a ticket note (e.g. a pasted screenshot)
 - `autotask_search_ticket_note_attachments` - Search attachments on a ticket note
 - `autotask_create_ticket_attachment` - Upload one file (base64) to a ticket
-- `autotask_add_attachments` - Upload 1 to 10 files (base64) to a ticket, a ticket note or a time entry, each its own attachment. At most 3 MB per file and 10,000,000 bytes per call; everything is checked before anything is sent, the parent must exist, and a file that fails does not stop the rest. The result gives each file's title, size, outcome and attachment ID or error, never the content. Not idempotent
+- `autotask_add_attachments` - Upload 1 to 10 files (base64) to a ticket, a ticket note or a time entry, each its own attachment. At most 3 MB per file and 5,000,000 bytes per call; everything is checked before anything is sent, the parent must exist, and a file that fails does not stop the rest. The result gives each file's title, size, outcome and attachment ID or error, never the content. Not idempotent
 
 #### Financial Operations
 - `autotask_get_expense_report` / `autotask_search_expense_reports` / `autotask_create_expense_report`

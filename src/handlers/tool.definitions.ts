@@ -127,11 +127,13 @@ const CHECKLIST_LIBRARY_ITEMS_PROPERTY = {
 /** Most files one autotask_add_attachments call takes. */
 export const ADD_ATTACHMENTS_MAX_FILES = 10;
 /**
- * Most decoded bytes one autotask_add_attachments call takes, all files together: Autotask
- * accepts at most 10,000,000 attachment bytes per five minutes, then refuses attachment
- * uploads for five minutes.
+ * Most decoded bytes one autotask_add_attachments call takes, all files together. Base64 makes
+ * them a third larger, and an MCP host or gateway may refuse a request over 8 MB, so 5,000,000
+ * decoded bytes (about 6.7 MB of base64) keeps one call under that. It is also half of what
+ * Autotask accepts per five minutes (10,000,000 attachment bytes; past that it refuses
+ * attachment uploads for five minutes).
  */
-export const ADD_ATTACHMENTS_MAX_TOTAL_BYTES = 10_000_000;
+export const ADD_ATTACHMENTS_MAX_TOTAL_BYTES = 5_000_000;
 
 export const TOOL_DEFINITIONS: McpTool[] = [
   // Connection testing
@@ -2038,8 +2040,8 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     description:
       'Write (where writes need approval, a proposal until approved). Upload 1 to ' + ADD_ATTACHMENTS_MAX_FILES + ' files to a ticket, a ticket note ' +
       'or a time entry; each file becomes its own attachment. File content is base64 in `data`. Limits: 3 MB per file ' +
-      '(decoded) and 10,000,000 bytes for all files together (Autotask refuses attachment uploads for five minutes ' +
-      'after that many bytes in five minutes). Every argument is checked before anything is sent, and the whole call ' +
+      '(decoded) and 5,000,000 bytes for all files together (so the base64 request stays under 8 MB; Autotask itself ' +
+      'refuses attachment uploads for five minutes after 10,000,000 bytes in five minutes). Every argument is checked before anything is sent, and the whole call ' +
       'is refused if one is invalid. The parent is read first and the call is refused if it does not exist. Files are ' +
       'then uploaded in order, one request each, never retried; a file that fails does not stop the rest. The result ' +
       'lists each file (title, size, added or failed, attachment ID or error), never the file content. Not idempotent: ' +
