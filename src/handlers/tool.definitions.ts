@@ -656,7 +656,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         priority: {
           type: 'number',
-          description: 'Ticket priority ID (autotask_list_ticket_priorities). Autotask requires a priority; if omitted, Autotask\'s default priority is used. Set it to match the urgency.'
+          description: 'Ticket priority ID (autotask_list_ticket_priorities). Autotask requires a priority; if omitted, the server\'s default priority (AUTOTASK_DEFAULT_PRIORITY) is used, else Autotask\'s default priority, and when neither exists the ticket is refused. Set it to match the urgency.'
         },
         assignedResourceID: {
           type: 'number',
@@ -755,6 +755,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         ticketId: {
           type: 'number',
           description: 'The ID of the ticket to update'
+        },
+        resolution: {
+          type: 'string',
+          description: 'Ticket-level resolution text: the Resolution field on the ticket itself, NOT a ticket note. Replaces any resolution already there. Use with status to close a ticket without logging time (autotask_complete_ticket always logs time).'
         },
         title: {
           type: 'string',
@@ -1149,11 +1153,11 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         startDateTime: {
           type: 'string',
-          description: 'Start date/time (ISO format)'
+          description: 'Start of the work, ISO 8601 with Z or an offset (e.g. 2026-12-02T16:25:00+11:00). Autotask needs a start and end on Service-ticket time entries: for a ticket entry, when both are left out they are set to end now and start hoursWorked earlier (only when dateWorked is today; for another day give them); when one is given the other is worked out from hoursWorked.'
         },
         endDateTime: {
           type: 'string',
-          description: 'End date/time (ISO format)'
+          description: 'End of the work, ISO 8601 with Z or an offset. See startDateTime.'
         },
         hoursWorked: {
           type: 'number',

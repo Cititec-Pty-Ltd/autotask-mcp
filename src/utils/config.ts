@@ -51,6 +51,8 @@ export interface EnvironmentConfig {
     defaultQueueId?: number;
     /** Work type (billing code) for autotask_create_ticket when the caller omits billingCodeID (AUTOTASK_DEFAULT_BILLING_CODE_ID). */
     defaultBillingCodeId?: number;
+    /** Priority for autotask_create_ticket when the caller omits priority (AUTOTASK_DEFAULT_PRIORITY). */
+    defaultPriority?: number;
   };
   server: {
     name: string;
@@ -163,6 +165,27 @@ export function parseDefaultBillingCodeId(raw: string | undefined): number | und
   return parsed;
 }
 
+/**
+ * Parse AUTOTASK_DEFAULT_PRIORITY, the ticket priority autotask_create_ticket
+ * uses when the caller gives no priority (a tenant whose priority picklist has
+ * no default value otherwise refuses every ticket without one). Same rules as
+ * AUTOTASK_DEFAULT_QUEUE_ID: unset or empty means no default, anything else
+ * must be a positive integer written in digits, or it throws.
+ */
+export function parseDefaultPriority(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const value = String(raw).trim();
+  if (value === '') return undefined;
+  const parsed = Number(value);
+  if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(
+      `Invalid AUTOTASK_DEFAULT_PRIORITY: ${JSON.stringify(raw)}. It must be a positive integer ` +
+        '(an Autotask ticket priority ID, see autotask_list_ticket_priorities), or unset for no default priority.'
+    );
+  }
+  return parsed;
+}
+
 // Env-var parse warnings go to stderr (console.error), never stdout, which is
 // the MCP channel in stdio mode.
 const stderrWarn = { warn: (msg: string) => console.error(`[WARN] ${msg}`) };
@@ -242,6 +265,7 @@ export function loadEnvironmentConfig(): EnvironmentConfig {
     actingUserEmail?: string;
     defaultQueueId?: number;
     defaultBillingCodeId?: number;
+    defaultPriority?: number;
   } = {};
   if (creds.username) autotaskConfig.username = creds.username;
   if (creds.secret) autotaskConfig.secret = creds.secret;
@@ -282,6 +306,16 @@ export function loadEnvironmentConfig(): EnvironmentConfig {
   } else {
     const defaultBillingCodeId = parseDefaultBillingCodeId(process.env.AUTOTASK_DEFAULT_BILLING_CODE_ID);
     if (defaultBillingCodeId !== undefined) autotaskConfig.defaultBillingCodeId = defaultBillingCodeId;
+  }
+  // Default priority: env mode only, because priority IDs belong to one
+  // tenant. Same handling as the default queue and work type.
+  if (authMode === 'gateway') {
+    if (process.env.AUTOTASK_DEFAULT_PRIORITY?.trim()) {
+      stderrWarn.warn('AUTOTASK_DEFAULT_PRIORITY is ignored in gateway mode (priority IDs are tenant-specific).');
+    }
+  } else {
+    const defaultPriority = parseDefaultPriority(process.env.AUTOTASK_DEFAULT_PRIORITY);
+    if (defaultPriority !== undefined) autotaskConfig.defaultPriority = defaultPriority;
   }
 
   const transportType = (process.env.MCP_TRANSPORT as TransportType) || 'stdio';
@@ -525,6 +559,7 @@ When AUTH_MODE=gateway, credentials are injected by the MCP Gateway:
   AUTOTASK_API_URL         - Autotask API base URL (auto-detected if not provided)
   AUTOTASK_DEFAULT_QUEUE_ID - Env mode only. Queue ID that autotask_create_ticket uses when queueID is omitted (an explicit queueID always wins). Must be a positive integer; anything else stops the server at startup.
   AUTOTASK_DEFAULT_BILLING_CODE_ID - Env mode only. Work type (billing code) ID that autotask_create_ticket uses when billingCodeID is omitted (an explicit billingCodeID always wins). Must be a positive integer; anything else stops the server at startup.
+  AUTOTASK_DEFAULT_PRIORITY - Env mode only. Ticket priority ID that autotask_create_ticket uses when priority is omitted (an explicit priority always wins; without it the tenant's own default priority, if any, is used). Must be a positive integer; anything else stops the server at startup.
   AUTH_MODE                - Authentication mode: env (default), gateway
   MCP_SERVER_NAME          - Server name (default: autotask-mcp)
   MCP_SERVER_VERSION       - Override the reported server version. Defaults to the version baked into the image's package.json at build time. Useful for stamping a custom build identifier.

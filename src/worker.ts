@@ -35,6 +35,7 @@ import {
   getServerVersion,
   parseCredentialsFromHeaders,
   parseDefaultBillingCodeId,
+  parseDefaultPriority,
   parseDefaultQueueId,
   parseImpersonationResourceId,
 } from './utils/config.js';
@@ -48,6 +49,7 @@ export interface Env {
   AUTOTASK_IMPERSONATION_RESOURCE_ID?: string;
   AUTOTASK_DEFAULT_QUEUE_ID?: string;
   AUTOTASK_DEFAULT_BILLING_CODE_ID?: string;
+  AUTOTASK_DEFAULT_PRIORITY?: string;
   AUTH_MODE?: string;
   LOG_LEVEL?: string;
   LOG_FORMAT?: string;
@@ -141,12 +143,22 @@ function getAppServer(env: Env): AutotaskMcpServer {
   } else {
     defaultBillingCodeId = parseDefaultBillingCodeId(env.AUTOTASK_DEFAULT_BILLING_CODE_ID);
   }
+  // Default priority: the same rule (priority IDs belong to one tenant).
+  let defaultPriority: number | undefined;
+  if (env.AUTH_MODE === 'gateway') {
+    if (env.AUTOTASK_DEFAULT_PRIORITY?.trim()) {
+      logger.warn('AUTOTASK_DEFAULT_PRIORITY is ignored in gateway mode (priority IDs are tenant-specific).');
+    }
+  } else {
+    defaultPriority = parseDefaultPriority(env.AUTOTASK_DEFAULT_PRIORITY);
+  }
 
   appServer = new AutotaskMcpServer(config, logger, {
     autotask: {
       ...autotask,
       ...(defaultQueueId !== undefined && { defaultQueueId }),
       ...(defaultBillingCodeId !== undefined && { defaultBillingCodeId }),
+      ...(defaultPriority !== undefined && { defaultPriority }),
     },
     server: { name: 'autotask-mcp', version: getServerVersion() },
     transport: { type: 'http', port: 8080, host: '0.0.0.0' },

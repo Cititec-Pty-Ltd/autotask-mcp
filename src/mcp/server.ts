@@ -56,6 +56,7 @@ export class AutotaskMcpServer {
   private lazyLoading: boolean;
   private defaultQueueId: number | undefined;
   private defaultBillingCodeId: number | undefined;
+  private defaultPriority: number | undefined;
 
   constructor(config: McpServerConfig, logger: Logger, envConfig?: EnvironmentConfig) {
     this.logger = logger;
@@ -88,12 +89,23 @@ export class AutotaskMcpServer {
     } else {
       this.defaultBillingCodeId = configuredBillingCodeId;
     }
+    // AUTOTASK_DEFAULT_PRIORITY: same rule, priority IDs are tenant-specific.
+    const configuredPriority = envConfig?.autotask?.defaultPriority;
+    if (envConfig?.auth?.mode === 'gateway') {
+      if (configuredPriority !== undefined) {
+        logger.warn('AUTOTASK_DEFAULT_PRIORITY is ignored in gateway mode (priority IDs are tenant-specific).');
+      }
+      this.defaultPriority = undefined;
+    } else {
+      this.defaultPriority = configuredPriority;
+    }
 
     // Initialize handlers
     this.resourceHandler = new AutotaskResourceHandler(this.autotaskService, logger);
     this.toolHandler = new AutotaskToolHandler(this.autotaskService, logger, this.lazyLoading, {
       defaultQueueId: this.defaultQueueId,
       defaultBillingCodeId: this.defaultBillingCodeId,
+      defaultPriority: this.defaultPriority,
     });
   }
 
