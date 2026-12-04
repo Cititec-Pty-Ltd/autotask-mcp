@@ -482,6 +482,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         title: {
           type: 'string',
           
+        },
+        isActive: {
+          type: 'boolean',
+          description: 'Whether the contact is active. Defaults to true.'
         }
       },
       required: ['companyID', 'firstName', 'lastName']
@@ -807,6 +811,18 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         subIssueType: {
           type: 'number',
           description: 'Sub issue type ID (picklist). Must be valid for the selected issueType. Use autotask_get_field_info (entityType "Tickets", fieldName "subIssueType") to discover valid values.'
+        },
+        ticketCategory: {
+          type: 'number',
+          description: 'Ticket category ID (picklist). Use autotask_get_field_info with entityType "Tickets" and fieldName "ticketCategory" to discover valid values.'
+        },
+        ticketType: {
+          type: 'number',
+          description: 'Ticket type ID (picklist, e.g. Service Request, Incident, Problem, Change).'
+        },
+        source: {
+          type: 'number',
+          description: 'Ticket source ID (picklist, e.g. Phone, Email, Portal). Use autotask_get_field_info (entityType "Tickets", fieldName "source") to discover valid values.'
         }
       },
       required: ['ticketId']
