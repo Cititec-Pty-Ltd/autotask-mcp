@@ -461,6 +461,7 @@ The server provides 128 tools for interacting with Autotask:
 
 #### Time Entry Operations
 - `autotask_create_time_entry` - Log time entry
+- `autotask_check_time_entry` - Read-only: whether `autotask_create_time_entry` would accept an entry, and the role, start and end it would use
 - `autotask_search_time_entries` - Search time entries with filters (resource, ticket, task, date range); each entry includes `summaryNotes` and `internalNotes`
 
 #### Billing Items (Approve and Post Workflow)

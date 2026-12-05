@@ -198,6 +198,13 @@ function mergeFilterEscapeHatch(
   }
 }
 
+/**
+ * A role cannot be chosen for a resource (none active, several and none named or defaulted, or a
+ * name that matches none or several). The caller's input decides it, not the API, so the
+ * time-entry check reports it as a problem rather than a failed lookup.
+ */
+export class RoleChoiceError extends Error {}
+
 export class AutotaskService {
   private http: AutotaskHttpClient | null = null;
   private logger: Logger;
@@ -1168,7 +1175,7 @@ export class AutotaskService {
     const list = roles.map(r => `${r.roleName} (roleID ${r.roleID})`).join(', ');
 
     if (roles.length === 0) {
-      throw new Error(`Resource ${resourceId} has no active roles in Autotask, so no roleID can be chosen for them. An Autotask administrator must assign the resource a role first.`);
+      throw new RoleChoiceError(`Resource ${resourceId} has no active roles in Autotask, so no roleID can be chosen for them. An Autotask administrator must assign the resource a role first.`);
     }
 
     const wanted = roleName?.trim().toLowerCase();
@@ -1178,7 +1185,7 @@ export class AutotaskService {
       if (matches.length === 1) {
         return matches[0].roleID;
       }
-      throw new Error(matches.length === 0
+      throw new RoleChoiceError(matches.length === 0
         ? `Resource ${resourceId} has no active role matching "${roleName}". Their roles: ${list}.`
         : `"${roleName}" matches more than one of resource ${resourceId}'s roles: ${matches.map(r => `${r.roleName} (roleID ${r.roleID})`).join(', ')}. Give the full role name.`);
     }
@@ -1201,7 +1208,7 @@ export class AutotaskService {
       this.logger.warn(`Could not read resource ${resourceId}'s default Service Desk role:`, error);
     }
 
-    throw new Error(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose (the resource has no default Service Desk role among them).`);
+    throw new RoleChoiceError(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose (the resource has no default Service Desk role among them).`);
   }
 
   /**
