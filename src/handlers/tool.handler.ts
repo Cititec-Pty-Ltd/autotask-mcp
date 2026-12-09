@@ -21,6 +21,9 @@ import {
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { TicketOps, TicketOpsError, mergeReport, type TicketChangePlan } from './ticket-move.js';
+import { genericEntityHandlers, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
+
+const GENERIC_ENTITY_TOOL_SET = new Set(GENERIC_ENTITY_TOOL_NAMES);
 
 // Default concurrency for company/resource name enrichment. Autotask allows
 // only a handful of concurrent API threads per integration, so enrichment is
@@ -2843,8 +2846,22 @@ export class AutotaskToolHandler {
           return { result: field || null, message: field ? `Field info for ${rawEntityType}.${rawFieldName}` : `Field '${rawFieldName}' not found on ${rawEntityType}` };
         }
         const summary = fields.map(f => ({ name: f.name, dataType: f.dataType, isRequired: f.isRequired, isPickList: f.isPickList, isQueryable: f.isQueryable, picklistValueCount: f.picklistValues?.length || 0 }));
+        if (a.includeEntityInfo === true) {
+          const [entityInformation, udfs] = await Promise.all([
+            s.getEntityInformation(entityType),
+            s.getUserDefinedFields(entityType),
+          ]);
+          const userDefinedFields = udfs.map((u: any) => ({ name: u.name, dataType: u.dataType, isRequired: u.isRequired || false, isPickList: u.isPickList || false, picklistValueCount: u.picklistValues?.length || 0 }));
+          return {
+            result: { entityType, entityInformation, fields: summary, userDefinedFields },
+            message: `Found ${fields.length} fields and ${userDefinedFields.length} user-defined fields for ${entityType}`,
+          };
+        }
         return { result: summary, message: `Found ${fields.length} fields for ${rawEntityType}` };
       }],
+
+      // Generic entity reads (any entity; read-only)
+      ...genericEntityHandlers(s),
 
       // Billing Items (Approve and Post workflow)
       ['autotask_search_billing_items', async (a) => {
@@ -3014,7 +3031,11 @@ export class AutotaskToolHandler {
 
       // Format and enhance response
       let responseText: string;
-      if (COMPACT_SEARCH_TOOLS.has(name) && Array.isArray(result)) {
+      if (GENERIC_ENTITY_TOOL_SET.has(name) || (name === 'autotask_get_field_info' && args.includeEntityInfo === true)) {
+        // Raw rows or metadata of any entity: returned as Autotask sent them,
+        // without the company/resource name lookups the typed tools add.
+        responseText = JSON.stringify({ message, data: result });
+      } else if (COMPACT_SEARCH_TOOLS.has(name) && Array.isArray(result)) {
         const entityType = detectEntityType(name);
         if (entityType) {
           const compact = formatCompactResponse(result, entityType, {

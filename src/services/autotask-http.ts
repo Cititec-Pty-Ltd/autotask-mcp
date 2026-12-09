@@ -992,6 +992,24 @@ export class AutotaskHttpClient {
     return { fields: res?.fields || res?.items || [] };
   }
 
+  /** GET /{Entity}/entityInformation — what the API allows on the entity (canQuery, canCreate, ...). */
+  async entityInformation(entity: string): Promise<Record<string, unknown>> {
+    const res = await this.request<{ info?: Record<string, unknown> } & Record<string, unknown>>(
+      'GET',
+      `/${entity}/entityInformation`
+    );
+    return (res?.info as Record<string, unknown>) ?? res ?? {};
+  }
+
+  /** GET /{Entity}/entityInformation/userDefinedFields — the entity's UDF definitions. */
+  async userDefinedFields(entity: string): Promise<any[]> {
+    const res = await this.request<{ fields?: any[]; items?: any[] }>(
+      'GET',
+      `/${entity}/entityInformation/userDefinedFields`
+    );
+    return res?.fields || res?.items || [];
+  }
+
   /**
    * Picklist values for a specific field. Autotask typically embeds picklist
    * values inline inside the field info response, so we derive them from
