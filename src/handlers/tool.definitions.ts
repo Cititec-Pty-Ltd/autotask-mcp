@@ -3,6 +3,7 @@
 
 import { McpTool } from './tool.handler.js';
 import { TICKET_CARD_META } from './card.builder.js';
+import { GENERIC_ENTITY_TOOLS, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
 
 // Contract shell fields shared by autotask_create_contract and
 // autotask_create_contracts_bulk (issue #237). Field names match the
@@ -3293,6 +3294,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         fieldName: {
           type: 'string',
           description: 'Optional: filter to a specific field name'
+        },
+        includeEntityInfo: {
+          type: 'boolean',
+          description: 'Also return what the API allows on the entity (canQuery, canCreate, ...) and its user-defined fields. Two more requests. Ignored with fieldName.'
         }
       },
       required: ['entityType']
@@ -3962,7 +3967,8 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       },
       required: ['method', 'path']
     }
-  }
+  },
+  ...GENERIC_ENTITY_TOOLS
 ];
 
 export const TOOL_CATEGORIES: Record<string, { description: string; tools: string[] }> = {
@@ -4009,6 +4015,10 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   company_notes: {
     description: 'Get, search, and create company notes',
     tools: ['autotask_get_company_note', 'autotask_search_company_notes', 'autotask_create_company_note']
+  },
+  generic_entities: {
+    description: 'Read-only query, count and get for any Autotask entity, plus the entity list',
+    tools: GENERIC_ENTITY_TOOL_NAMES
   },
   service_calls: {
     description: 'Service call dispatching, ticket linking, and resource assignments',

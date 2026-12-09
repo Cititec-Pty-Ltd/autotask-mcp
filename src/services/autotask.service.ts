@@ -3759,6 +3759,43 @@ export class AutotaskService {
   }
 
   // =====================================================
+  // Generic entity reads (autotask_query_entity and friends)
+  // =====================================================
+
+  async queryEntity(
+    entity: string,
+    filter: QueryFilter[],
+    opts: { maxRecords: number; includeFields?: string[] | undefined }
+  ): Promise<any[]> {
+    const http = await this.ensureClient();
+    return http.query<any>(
+      entity,
+      filter,
+      opts.includeFields ? { maxRecords: opts.maxRecords, includeFields: opts.includeFields } : { maxRecords: opts.maxRecords }
+    );
+  }
+
+  async countEntity(entity: string, filter: QueryFilter[]): Promise<number> {
+    const http = await this.ensureClient();
+    return http.count(entity, filter);
+  }
+
+  async getEntity(entity: string, id: number): Promise<any | null> {
+    const http = await this.ensureClient();
+    return http.get<any>(entity, id);
+  }
+
+  async getEntityInformation(entity: string): Promise<Record<string, unknown>> {
+    const http = await this.ensureClient();
+    return http.entityInformation(entity);
+  }
+
+  async getUserDefinedFields(entity: string): Promise<any[]> {
+    const http = await this.ensureClient();
+    return http.userDefinedFields(entity);
+  }
+
+  // =====================================================
   // Raw REST passthrough (escape hatch)
   // =====================================================
 
