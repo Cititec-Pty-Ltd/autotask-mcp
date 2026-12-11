@@ -1319,11 +1319,16 @@ export class AutotaskService {
     }
   }
 
+  /**
+   * PATCH only the given fields. No PUT fallback: a PUT replaces the whole record, so sending
+   * only these fields would clear the rest; on a zone without collection-level PATCH this fails
+   * with the 404 instead.
+   */
   async updateConfigurationItem(id: number, updates: Partial<AutotaskConfigurationItem>): Promise<void> {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating configuration item ${id}:`, updates);
-      await http.update('ConfigurationItems', id, updates as Record<string, any>);
+      await http.update('ConfigurationItems', id, updates as Record<string, any>, { putFallback: false });
       this.logger.info(`Configuration item ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update configuration item ${id}:`, error);
@@ -3066,17 +3071,19 @@ export class AutotaskService {
     }
   }
 
-  /** Products whose name, or manufacturer and manufacturer product name, equal these (Autotask's eq ignores case). */
-  async findProductsLike(name: string, manufacturerName: string, manufacturerProductName: string): Promise<AutotaskProduct[]> {
+  /**
+   * Candidate duplicates: products whose name, or manufacturer product name, contains the
+   * longest word of the given one. A superset, so names that differ only in spacing or case are
+   * still found; the caller compares them exactly.
+   */
+  async findProductsLike(name: string, manufacturerProductName: string): Promise<AutotaskProduct[]> {
     const http = await this.ensureClient();
-    const byName = await http.query<AutotaskProduct>('Products', [{ op: 'eq', field: 'name', value: name }], { maxRecords: 50 });
+    const longestWord = (v: string): string => v.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), '');
+    const byName = await http.query<AutotaskProduct>(
+      'Products', [{ op: 'contains', field: 'name', value: longestWord(name) }], { maxRecords: 500 }
+    );
     const byModel = await http.query<AutotaskProduct>(
-      'Products',
-      [
-        { op: 'eq', field: 'manufacturerName', value: manufacturerName },
-        { op: 'eq', field: 'manufacturerProductName', value: manufacturerProductName },
-      ],
-      { maxRecords: 50 }
+      'Products', [{ op: 'contains', field: 'manufacturerProductName', value: longestWord(manufacturerProductName) }], { maxRecords: 500 }
     );
     const seen = new Set<number>();
     return [...byName, ...byModel].filter(p => {

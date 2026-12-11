@@ -126,11 +126,8 @@ describe('autotask_create_product', () => {
       `GET ${BASE}/Products/500`,
       `POST ${BASE}/Products`,
     ]);
-    expect(body(fetchMock, 0).filter).toEqual([{ op: 'eq', field: 'name', value: 'Acme LaserJet 9' }]);
-    expect(body(fetchMock, 1).filter).toEqual([
-      { op: 'eq', field: 'manufacturerName', value: 'ACME' },
-      { op: 'eq', field: 'manufacturerProductName', value: 'LaserJet 9' },
-    ]);
+    expect(body(fetchMock, 0).filter).toEqual([{ op: 'contains', field: 'name', value: 'LaserJet' }]);
+    expect(body(fetchMock, 1).filter).toEqual([{ op: 'contains', field: 'manufacturerProductName', value: 'LaserJet' }]);
     expect(body(fetchMock, 3)).toEqual({
       name: 'Acme LaserJet 9',
       manufacturerName: 'ACME',
@@ -170,6 +167,18 @@ describe('autotask_create_product', () => {
     const out = parse(result);
     expect(out.data).toEqual({ created: false, existing: [expect.objectContaining({ id: 33, isActive: false })] });
     expect(out.message).toMatch(/No create needed.*use productID 33/);
+  });
+
+  test('a product with a similar but different model or name is not a duplicate', async () => {
+    const fetchMock = mockFetch(
+      okResponse({ items: [{ id: 35, name: 'Acme LaserJet 90', manufacturerName: 'ACME', manufacturerProductName: 'LaserJet 90' }] }),
+      okResponse({ items: [{ id: 36, name: 'Other', manufacturerName: 'Other', manufacturerProductName: 'LaserJet 9' }] }),
+      okResponse({ item: TEMPLATE }),
+      okResponse({ itemId: 902 }),
+    );
+    const out = parse(await handler().callTool('autotask_create_product', ARGS));
+    expect(out.data.created).toBe(true);
+    expect(entityRoutes(fetchMock)).toContain(`POST ${BASE}/Products`);
   });
 
   test('a product with the same name but another model also counts as existing', async () => {
@@ -246,6 +255,8 @@ describe('autotask_update_configuration_item', () => {
       `PATCH ${BASE}/ConfigurationItems`,
     ]);
     expect(body(fetchMock, 2)).toEqual({ id: 61, productID: 901 });
+    // No PUT fallback: a PUT with only these fields would clear the rest of the item.
+    expect(fetchMock.mock.calls.some((c: any[]) => (c[1] as RequestInit).method === 'PUT')).toBe(false);
     expect(parse(result).data).toEqual({ id: 61, updated: true, changes: { productID: { from: 500, to: 901 } } });
   });
 
@@ -254,6 +265,19 @@ describe('autotask_update_configuration_item', () => {
     const out = parse(await handler().callTool('autotask_update_configuration_item', { id: 61, referenceTitle: ' Printer ' }));
     expect(out.data.updated).toBe(false);
     expect(entityRoutes(fetchMock)).toEqual([`GET ${BASE}/ConfigurationItems/61`]);
+  });
+
+  test('a 404 on PATCH is not retried as a PUT', async () => {
+    const fetchMock = mockFetch(
+      okResponse({ item: CI }),
+      okResponse({ item: { id: 901, isActive: true } }),
+      errorResponse(404, { errors: ['not found'] }),
+      okResponse({ items: [] }),
+      okResponse({ items: [] }),
+    );
+    const result = await handler().callTool('autotask_update_configuration_item', { id: 61, productID: 901 });
+    expect(result.isError).toBe(true);
+    expect(entityRoutes(fetchMock).filter(r => r.startsWith('PUT'))).toEqual([]);
   });
 
   test('an inactive product is refused before the update', async () => {

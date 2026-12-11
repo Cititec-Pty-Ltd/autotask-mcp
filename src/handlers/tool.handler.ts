@@ -491,7 +491,7 @@ async function planProduct(s: AutotaskService, a: Record<string, any>): Promise<
   if (a.description !== undefined && typeof a.description !== 'string') problems.push('description must be a string.');
   if (problems.length > 0) return { canCreate: false, problems, existing: [], body: null };
 
-  const found = await s.findProductsLike(name, manufacturerName, manufacturerProductName);
+  const found = await s.findProductsLike(name, manufacturerProductName);
   const existing = found
     .filter(p =>
       productKey(p.name) === productKey(name) ||
