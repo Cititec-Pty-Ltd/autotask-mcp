@@ -3066,6 +3066,34 @@ export class AutotaskService {
     }
   }
 
+  /** Products whose name, or manufacturer and manufacturer product name, equal these (Autotask's eq ignores case). */
+  async findProductsLike(name: string, manufacturerName: string, manufacturerProductName: string): Promise<AutotaskProduct[]> {
+    const http = await this.ensureClient();
+    const byName = await http.query<AutotaskProduct>('Products', [{ op: 'eq', field: 'name', value: name }], { maxRecords: 50 });
+    const byModel = await http.query<AutotaskProduct>(
+      'Products',
+      [
+        { op: 'eq', field: 'manufacturerName', value: manufacturerName },
+        { op: 'eq', field: 'manufacturerProductName', value: manufacturerProductName },
+      ],
+      { maxRecords: 50 }
+    );
+    const seen = new Set<number>();
+    return [...byName, ...byModel].filter(p => {
+      if (typeof p.id !== 'number' || seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    });
+  }
+
+  /** POST /Products. Returns the new product's ID. */
+  async createProduct(product: Record<string, unknown>): Promise<number> {
+    const http = await this.ensureClient();
+    const id = await http.create('Products', product);
+    this.logger.info(`Created product ${id}`);
+    return id;
+  }
+
   async getService(id: number): Promise<AutotaskServiceEntity | null> {
     const http = await this.ensureClient();
     try {

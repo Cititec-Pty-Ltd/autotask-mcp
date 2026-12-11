@@ -136,6 +136,21 @@ export const ADD_ATTACHMENTS_MAX_FILES = 10;
  */
 export const ADD_ATTACHMENTS_MAX_TOTAL_BYTES = 5_000_000;
 
+const PRODUCT_CREATE_PROPERTIES = {
+  name: { type: 'string', description: 'Product name, as it shows in Autotask (for example "FUJIFILM Apeos C2450 S")' },
+  manufacturerName: {
+    type: 'string',
+    description: 'Manufacturer, spelled exactly as the documentation tool that syncs from Autotask names it (for example "FUJIFILM"), so the sync does not create a second manufacturer',
+  },
+  manufacturerProductName: { type: 'string', description: 'The manufacturer\'s model name (for example "Apeos C2450 S")' },
+  templateProductId: {
+    type: 'number',
+    description: 'An existing product to copy the billing and category settings from (productBillingCodeID, chargeBillingCodeID, productCategory, billingType, priceCostMethod, periodType, isSerialized). Give this or productBillingCodeID.',
+  },
+  productBillingCodeID: { type: 'number', description: 'Billing code (Material type) for the product. Overrides the template\'s.' },
+  description: { type: 'string', description: 'Optional description' },
+};
+
 /** autotask_create_time_entry's input, shared with autotask_check_time_entry (same arguments). */
 const TIME_ENTRY_INPUT_SCHEMA: McpTool['inputSchema'] = {
   type: 'object',
@@ -2587,6 +2602,41 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       required: []
     }
   },
+  {
+    name: 'autotask_check_product',
+    description:
+      'Read-only. Checks a product exactly as autotask_create_product would, without creating it: canCreate, ' +
+      'the problems that would stop it, and any existing product with the same name, or the same manufacturer ' +
+      'and manufacturer product name (any case, active or not). Changes nothing.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: PRODUCT_CREATE_PROPERTIES,
+      required: ['name', 'manufacturerName', 'manufacturerProductName'],
+    },
+  },
+  {
+    name: 'autotask_create_product',
+    description:
+      'Create a product (a catalogue item such as a printer model) with its manufacturer and manufacturer product ' +
+      'name. Documentation tools that sync from Autotask take a configuration item\'s manufacturer and model from ' +
+      'its product, so give each model its own product and set it on the configuration items with ' +
+      'autotask_update_configuration_item. Checks first: if a product with the same name, or the same manufacturer ' +
+      'and manufacturer product name, already exists, nothing is created and that product is returned. Products ' +
+      'cannot be deleted through the API (only made inactive).',
+    annotations: {
+      title: 'Create product',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: PRODUCT_CREATE_PROPERTIES,
+      required: ['name', 'manufacturerName', 'manufacturerProductName'],
+    },
+  },
 
   // Service tools
   {
@@ -2892,6 +2942,30 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       },
       required: []
     }
+  },
+  {
+    name: 'autotask_update_configuration_item',
+    description:
+      'Update a configuration item\'s product, serial number or reference title. Only the fields given change. ' +
+      'A new productID must be an active product; documentation tools that sync from Autotask then take the ' +
+      'item\'s manufacturer and model from that product. Returns the old and new values.',
+    annotations: {
+      title: 'Update configuration item',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Configuration item ID' },
+        productID: { type: 'number', description: 'New product ID (find or create it with autotask_search_products or autotask_create_product)' },
+        serialNumber: { type: 'string', description: 'New serial number' },
+        referenceTitle: { type: 'string', description: 'New reference title (the item\'s name)' },
+      },
+      required: ['id'],
+    },
   },
 
   // Contract tools
@@ -4002,15 +4076,15 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   products_and_services: {
     description: 'Products, services, and service bundles catalog',
-    tools: ['autotask_get_product', 'autotask_search_products', 'autotask_get_service', 'autotask_search_services', 'autotask_get_service_bundle', 'autotask_search_service_bundles']
+    tools: ['autotask_get_product', 'autotask_search_products', 'autotask_check_product', 'autotask_create_product', 'autotask_get_service', 'autotask_search_services', 'autotask_get_service_bundle', 'autotask_search_service_bundles']
   },
   resources: {
     description: 'Search for Autotask resources (technicians/staff)',
     tools: ['autotask_search_resources', 'autotask_search_resource_roles']
   },
   configuration_items: {
-    description: 'Search configuration items (assets/devices)',
-    tools: ['autotask_search_configuration_items']
+    description: 'Search configuration items (assets/devices) and update their product, serial number or title',
+    tools: ['autotask_search_configuration_items', 'autotask_update_configuration_item']
   },
   company_notes: {
     description: 'Get, search, and create company notes',

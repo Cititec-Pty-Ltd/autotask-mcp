@@ -507,6 +507,12 @@ The server provides 128 tools for interacting with Autotask:
 
 #### Configuration Items
 - `autotask_search_configuration_items` - Search configuration items (assets)
+- `autotask_update_configuration_item` - Change a configuration item's product, serial number or reference title (only the fields given; a new product must be active)
+
+#### Products
+- `autotask_get_product` / `autotask_search_products` - Read products
+- `autotask_check_product` - Read-only: whether `autotask_create_product` would create a product, any existing product with the same name or the same manufacturer and model, and the body it would send
+- `autotask_create_product` - Create a product with its manufacturer and manufacturer product name, copying billing settings from `templateProductId` (or a given `productBillingCodeID`). If one with the same name, or the same manufacturer and model, exists (any case, even inactive), nothing is created and it is returned. Documentation tools that sync from Autotask take a configuration item's manufacturer and model from its product.
 
 #### Task Operations
 - `autotask_search_tasks` - Search project tasks

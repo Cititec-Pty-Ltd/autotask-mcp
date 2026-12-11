@@ -423,6 +423,108 @@ function withVendorHint(error: unknown, hint: string): never {
   throw wrapped;
 }
 
+/** Fields copied from autotask_create_product's templateProductId. */
+const PRODUCT_TEMPLATE_FIELDS = [
+  'productBillingCodeID',
+  'chargeBillingCodeID',
+  'productCategory',
+  'billingType',
+  'priceCostMethod',
+  'periodType',
+  'isSerialized',
+] as const;
+
+/** Trimmed, whitespace-collapsed, lower-case: how two product names are compared. */
+function productKey(value: unknown): string {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+
+function compactProduct(p: Record<string, any>): Record<string, unknown> {
+  return {
+    id: p.id ?? null,
+    name: p.name ?? null,
+    manufacturerName: p.manufacturerName ?? null,
+    manufacturerProductName: p.manufacturerProductName ?? null,
+    isActive: p.isActive ?? null,
+  };
+}
+
+interface ProductPlan {
+  canCreate: boolean;
+  problems: string[];
+  existing: Record<string, unknown>[];
+  body: Record<string, unknown> | null;
+}
+
+/**
+ * What autotask_create_product would send, shared with autotask_check_product so the check
+ * refuses exactly what the create would. Bad arguments, a missing template and an existing
+ * product with the same name or model are problems; a failed API call throws.
+ */
+async function planProduct(s: AutotaskService, a: Record<string, any>): Promise<ProductPlan> {
+  const problems: string[] = [];
+  const text = (field: string): string => {
+    const v = a[field];
+    if (typeof v !== 'string' || v.trim() === '') {
+      problems.push(`${field} is required and must be a non-empty string.`);
+      return '';
+    }
+    return v.trim().replace(/\s+/g, ' ');
+  };
+  const name = text('name');
+  const manufacturerName = text('manufacturerName');
+  const manufacturerProductName = text('manufacturerProductName');
+  const positiveId = (field: string): number | undefined => {
+    const v = a[field];
+    if (v === undefined) return undefined;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) {
+      problems.push(`${field} must be a positive integer ID (got ${JSON.stringify(v)}).`);
+      return undefined;
+    }
+    return v;
+  };
+  const templateProductId = positiveId('templateProductId');
+  const productBillingCodeID = positiveId('productBillingCodeID');
+  if (a.templateProductId === undefined && a.productBillingCodeID === undefined) {
+    problems.push('Give templateProductId (a product to copy billing settings from) or productBillingCodeID.');
+  }
+  if (a.description !== undefined && typeof a.description !== 'string') problems.push('description must be a string.');
+  if (problems.length > 0) return { canCreate: false, problems, existing: [], body: null };
+
+  const found = await s.findProductsLike(name, manufacturerName, manufacturerProductName);
+  const existing = found
+    .filter(p =>
+      productKey(p.name) === productKey(name) ||
+      (productKey(p.manufacturerName) === productKey(manufacturerName) &&
+        productKey(p.manufacturerProductName) === productKey(manufacturerProductName))
+    )
+    .map(compactProduct);
+  for (const p of existing) {
+    problems.push(
+      `Product ${p.id} "${p.name}" (${p.manufacturerName ?? 'no manufacturer'} ${p.manufacturerProductName ?? ''}`.trimEnd() +
+        `${p.isActive === false ? ', inactive' : ''}) already exists. No create is needed: use productID ${p.id}.`
+    );
+  }
+
+  const body: Record<string, unknown> = { name, manufacturerName, manufacturerProductName, isActive: true, isSerialized: false };
+  if (templateProductId !== undefined) {
+    const template = await s.getProduct(templateProductId);
+    if (!template) {
+      problems.push(`templateProductId ${templateProductId} was not found.`);
+    } else {
+      for (const f of PRODUCT_TEMPLATE_FIELDS) {
+        if (template[f] !== undefined && template[f] !== null) body[f] = template[f];
+      }
+    }
+  }
+  if (productBillingCodeID !== undefined) body.productBillingCodeID = productBillingCodeID;
+  if (typeof a.description === 'string' && a.description.trim() !== '') body.description = a.description.trim();
+  if (problems.length === 0 && body.productBillingCodeID === undefined) {
+    problems.push(`templateProductId ${templateProductId} has no productBillingCodeID; give productBillingCodeID.`);
+  }
+  return { canCreate: problems.length === 0, problems, existing, body };
+}
+
 /** noteType / publish for the merge notes, when the caller gave them. */
 function noteOptions(a: Record<string, any>): { noteType?: number; publish?: number } {
   const out: { noteType?: number; publish?: number } = {};
@@ -2228,6 +2330,41 @@ export class AutotaskToolHandler {
       ['autotask_search_configuration_items', async (a) => {
         const r = await s.searchConfigurationItems(a); return { result: r, message: `Found ${r.length} configuration items` };
       }],
+      ['autotask_update_configuration_item', async (a) => {
+        const id = requireId(a, 'id', 'Find it with autotask_search_configuration_items.');
+        const wanted: Record<string, unknown> = {};
+        if (a.productID !== undefined) wanted.productID = requireId(a, 'productID', 'Find it with autotask_search_products.');
+        for (const f of ['serialNumber', 'referenceTitle'] as const) {
+          if (a[f] === undefined) continue;
+          if (typeof a[f] !== 'string' || a[f].trim() === '') throw new Error(`${f} must be a non-empty string.`);
+          wanted[f] = a[f].trim();
+        }
+        if (Object.keys(wanted).length === 0) {
+          throw new Error('Give at least one of productID, serialNumber or referenceTitle. Nothing was changed.');
+        }
+        const ci = await s.getConfigurationItem(id);
+        if (!ci) throw new Error(`Configuration item ${id} was not found. Nothing was changed.`);
+        if (wanted.productID !== undefined) {
+          const product = await s.getProduct(wanted.productID as number);
+          if (!product) throw new Error(`Product ${wanted.productID} was not found. Nothing was changed.`);
+          if (product.isActive === false) throw new Error(`Product ${wanted.productID} is inactive. Nothing was changed.`);
+        }
+        const changes: Record<string, { from: unknown; to: unknown }> = {};
+        for (const [f, v] of Object.entries(wanted)) {
+          const current = (ci as Record<string, unknown>)[f];
+          if (current !== v) changes[f] = { from: current ?? null, to: v };
+        }
+        if (Object.keys(changes).length === 0) {
+          return { result: { id, updated: false, changes }, message: `Configuration item ${id} already has these values. Nothing was changed.` };
+        }
+        const updates = Object.fromEntries(Object.entries(changes).map(([f, c]) => [f, c.to]));
+        try {
+          await s.updateConfigurationItem(id, updates);
+        } catch (e) {
+          withVendorHint(e, `Sent PATCH /ConfigurationItems with ${JSON.stringify({ id, ...updates })}.`);
+        }
+        return { result: { id, updated: true, changes }, message: `Updated configuration item ${id}: ${Object.keys(changes).join(', ')}.` };
+      }],
 
       // Contracts
       ['autotask_search_contracts', async (a) => {
@@ -2738,6 +2875,47 @@ export class AutotaskToolHandler {
       ['autotask_search_products', async (a) => {
         const r = await s.searchProducts({ searchTerm: a.searchTerm, isActive: a.isActive, pageSize: a.pageSize });
         return { result: r, message: `Found ${r.length} products` };
+      }],
+      ['autotask_check_product', async (a) => {
+        // Read-only. Problems come back as canCreate false (an approval guard reads it);
+        // a failed API call is a tool error.
+        const plan = await planProduct(s, a);
+        return {
+          result: { canCreate: plan.canCreate, problems: plan.problems, existing: plan.existing, wouldSend: plan.body },
+          message: plan.canCreate
+            ? 'autotask_create_product would create this product. Nothing was created.'
+            : `autotask_create_product would not create this product: ${plan.problems.join(' ')}`,
+        };
+      }],
+      ['autotask_create_product', async (a) => {
+        let plan: ProductPlan;
+        try {
+          plan = await planProduct(s, a);
+        } catch (e) {
+          withVendorHint(e, 'Nothing was created: the duplicate check failed before the create was sent.');
+        }
+        if (plan!.existing.length > 0) {
+          return {
+            result: { created: false, existing: plan!.existing },
+            message: `No create needed: ${plan!.problems.join(' ')}`,
+          };
+        }
+        if (!plan!.canCreate || !plan!.body) {
+          throw new Error(`Nothing was created. ${plan!.problems.join(' ')}`);
+        }
+        let id: number;
+        try {
+          id = await s.createProduct(plan!.body);
+        } catch (e) {
+          withVendorHint(
+            e,
+            `Creating a product needs product rights in the API user's security level. Sent POST /Products with ${JSON.stringify(plan!.body)}.`
+          );
+        }
+        return {
+          result: { created: true, product: compactProduct({ ...plan!.body, id: id! }) },
+          message: `Created product ${id!} "${plan!.body.name}". Set it on configuration items with autotask_update_configuration_item.`,
+        };
       }],
 
       // Services
