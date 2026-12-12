@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- **A ticket time entry with both `startDateTime` and `endDateTime` is checked.** Before, giving both skipped every check on the times and on `hoursWorked`, so `autotask_check_time_entry` answered `canCreate: true` for an end before the start, times without a zone or `hoursWorked` of 0, and `autotask_create_time_entry` sent them to Autotask. Both tools now refuse, before anything is sent: a time without `Z` or an offset, an end that is not after the start, `hoursWorked` that is not above 0 and at most 24, and `hoursWorked` more than the time between start and end (a minute of slack for rounding; less, for a break, is fine). A valid pair is still sent exactly as given. Callers that sent both times without a zone must now add one.
+- **A failed default-role lookup is a tool error, not a role problem.** For a resource with several roles and none named, a failed read of the resource's default Service Desk role was reported as "the resource has no default Service Desk role", so `autotask_check_time_entry` answered `canCreate: false` for what was an API failure. It is now an ordinary error ("Could not read resource ...'s default Service Desk role ..."), so the check is a tool error ("could not check"). A successful read that finds no usable default role is still refused with the roles listed.
 - **Inline note images** (#316). The note-attachment tool descriptions and docs no longer claim that images pasted into a note are reachable. Autotask's REST API returns only the plain text of a Rich Text note, and pasted images get no attachment record. `autotask_search_ticket_notes` now adds `contentMayBeInlineOnly: true` to notes whose `description` is empty or whitespace-only, with no extra API calls.
 
 ### Documentation

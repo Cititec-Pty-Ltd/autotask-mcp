@@ -350,6 +350,13 @@ export function completeTicketTimes(
  */
 export class TimeEntryProblem extends Error {}
 
+/** hoursWorked on a ticket time entry: a number above 0 and at most 24, else a TimeEntryProblem. */
+function checkTimeEntryHours(hours: unknown): asserts hours is number {
+  if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0 || hours > 24) {
+    throw new TimeEntryProblem('hoursWorked must be a number above 0 and at most 24.');
+  }
+}
+
 const CHECKLIST_LIBRARY_ENTITY_TYPES: Record<string, number> = { both: 0, task: 1, ticket: 2 };
 // Autotask field lengths (ChecklistLibraries.name / description, ChecklistLibraryChecklistItems.itemName).
 const CHECKLIST_LIBRARY_NAME_MAX = 100;
@@ -1591,20 +1598,35 @@ export class AutotaskToolHandler {
       // end ("TimeEntries for Service tickets require a start and stop
       // time"). Fill them the way autotask_complete_ticket does: one
       // given, the other from hoursWorked; neither given, end now when
-      // dateWorked is today. Both given are sent exactly as before, and so
-      // is another day with neither (non-Service tickets accept that).
+      // dateWorked is today. Both given are checked (a zone on each, end
+      // after start, hoursWorked in range and no more than the time between
+      // them) and then sent exactly as given; another day with neither is
+      // sent as before (non-Service tickets accept that).
       const hasStart = a.startDateTime !== undefined && a.startDateTime !== null;
       const hasEnd = a.endDateTime !== undefined && a.endDateTime !== null;
-      if (a.ticketID && !(hasStart && hasEnd)) {
+      if (a.ticketID && hasStart && hasEnd) {
+        checkTimeEntryHours(a.hoursWorked);
+        let times;
+        try {
+          times = completeTicketTimes(a.startDateTime, a.endDateTime, a.hoursWorked, a.dateWorked, this.now());
+        } catch (e) {
+          throw new TimeEntryProblem(e instanceof Error ? e.message : String(e));
+        }
+        const spanHours = (Date.parse(times.end) - Date.parse(times.start)) / 3_600_000;
+        // A minute of slack for rounding (0.33 h for 20 minutes).
+        if (a.hoursWorked > spanHours + 1 / 60) {
+          throw new TimeEntryProblem(
+            `hoursWorked (${a.hoursWorked}) is more than the ${Math.round(spanHours * 100) / 100} h between startDateTime and endDateTime.`
+          );
+        }
+      } else if (a.ticketID) {
         // "Today" within a day either way, as completeTicketTimes() reads
         // it: dateWorked is the person's local date, the server runs in UTC.
         const now = this.now();
         const day = Date.parse(`${a.dateWorked}T00:00:00Z`);
         const isToday = Math.abs(day - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) <= 24 * 3600 * 1000;
         if (hasStart || hasEnd || isToday) {
-          if (typeof a.hoursWorked !== 'number' || !Number.isFinite(a.hoursWorked) || a.hoursWorked <= 0 || a.hoursWorked > 24) {
-            throw new TimeEntryProblem('hoursWorked must be a number above 0 and at most 24.');
-          }
+          checkTimeEntryHours(a.hoursWorked);
           let times;
           try {
             times = completeTicketTimes(a.startDateTime, a.endDateTime, a.hoursWorked, a.dateWorked, now);

@@ -94,13 +94,27 @@ describe('autotask_create_time_entry fills start and end on ticket entries', () 
     const { handler, createSpy } = timeEntryHandler();
     const result = await handler.callTool('autotask_create_time_entry', {
       ticketID: 442937, resourceID: 12, roleID: 7, dateWorked: '2026-12-05', hoursWorked: 1,
-      startDateTime: '2026-12-05T09:00:00', endDateTime: '2026-12-05T10:00:00', summaryNotes: 'x',
+      startDateTime: '2026-12-05T09:00:00+11:00', endDateTime: '2026-12-05T10:00:00+11:00', summaryNotes: 'x',
     });
     expect(result.isError).toBeFalsy();
     expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
-      startDateTime: '2026-12-05T09:00:00',
-      endDateTime: '2026-12-05T10:00:00',
+      startDateTime: '2026-12-05T09:00:00+11:00',
+      endDateTime: '2026-12-05T10:00:00+11:00',
     }));
+  });
+
+  test('both given without a zone, or with the end before the start, are refused before anything is sent', async () => {
+    const { handler, createSpy } = timeEntryHandler();
+    const base = { ticketID: 442937, resourceID: 12, roleID: 7, dateWorked: '2026-12-05', hoursWorked: 1, summaryNotes: 'x' };
+    const noZone = await handler.callTool('autotask_create_time_entry', {
+      ...base, startDateTime: '2026-12-05T09:00:00', endDateTime: '2026-12-05T10:00:00',
+    });
+    expect(noZone.isError).toBe(true);
+    const backwards = await handler.callTool('autotask_create_time_entry', {
+      ...base, startDateTime: '2026-12-05T10:00:00Z', endDateTime: '2026-12-05T09:00:00Z',
+    });
+    expect(backwards.isError).toBe(true);
+    expect(createSpy).not.toHaveBeenCalled();
   });
 
   test('task entries are not touched', async () => {
