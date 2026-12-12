@@ -112,6 +112,16 @@ The Autotask MCP Server exposes 39 tools organized by entity type.
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
 | `autotask_search_configuration_items` | Search configuration items | `searchTerm`, `companyID` |
+| `autotask_update_configuration_item` | Change a configuration item's product, serial number or reference title (only fields that change are sent, as a PATCH) | `id` (required), `productID`, `serialNumber`, `referenceTitle` |
+
+## Products
+
+| Tool | Description | Key Parameters |
+|------|-------------|----------------|
+| `autotask_get_product` | Get a product | `productId` (required) |
+| `autotask_search_products` | Search products | `searchTerm`, `isActive` |
+| `autotask_check_product` | Read-only: whether `autotask_create_product` would create this product, and any existing product with the same name or the same manufacturer and model | as `autotask_create_product` |
+| `autotask_create_product` | Create a product with a manufacturer and model; returns an existing one instead of creating a duplicate | `name`, `manufacturerName`, `manufacturerProductName` (required), `templateProductId` or `productBillingCodeID` |
 
 ## Tasks
 
