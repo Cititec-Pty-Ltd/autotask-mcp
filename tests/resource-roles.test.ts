@@ -252,7 +252,7 @@ describe('autotask_update_ticket assigned resource role', () => {
 
 describe('autotask_create_time_entry roleID', () => {
   // A fresh object per call: the handler resolves into (and deletes from) its argument.
-  const entry = (): Record<string, any> => ({ ticketID: 19879, resourceID: RYAN, dateWorked: '2026-09-10', startDateTime: '2026-09-10T09:00:00', endDateTime: '2026-09-10T10:00:00', hoursWorked: 1, summaryNotes: 'work' });
+  const entry = (): Record<string, any> => ({ ticketID: 19879, resourceID: RYAN, dateWorked: '2026-09-10', startDateTime: '2026-09-10T09:00:00Z', endDateTime: '2026-09-10T10:00:00Z', hoursWorked: 1, summaryNotes: 'work' });
 
   test('inherits the parent\'s role when the parent is assigned to the same resource', async () => {
     const { calls } = mockAutotask({

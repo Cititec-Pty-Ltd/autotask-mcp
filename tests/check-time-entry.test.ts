@@ -129,6 +129,80 @@ describe('autotask_check_time_entry', () => {
     expect(body.data.problems).toEqual(['No Ticket found matching "442937"']);
   });
 
+  describe('start and end both given', () => {
+    const ONE_ROLE = [{ roleID: 7, roleName: 'Administration' }];
+    const BOTH = { ...BASE, startDateTime: '2026-12-05T09:00:00+11:00', endDateTime: '2026-12-05T10:00:00+11:00', hoursWorked: 1 };
+
+    test('end before start is a problem, and the create refuses it too', async () => {
+      const { handler, createSpy } = makeHandler(ONE_ROLE);
+      const args = { ...BOTH, startDateTime: '2026-12-05T10:00:00+11:00', endDateTime: '2026-12-05T09:00:00+11:00' };
+      const body = parse(await handler.callTool('autotask_check_time_entry', args));
+      expect(body.data.canCreate).toBe(false);
+      expect(body.data.problems).toEqual(['endDateTime must be after startDateTime.']);
+      const create = await handler.callTool('autotask_create_time_entry', args);
+      expect(create.isError).toBe(true);
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    test('times without a zone are a problem', async () => {
+      const { handler } = makeHandler(ONE_ROLE);
+      const body = parse(await handler.callTool('autotask_check_time_entry', {
+        ...BOTH, startDateTime: '2026-12-05T09:00:00', endDateTime: '2026-12-05T10:00:00',
+      }));
+      expect(body.data.canCreate).toBe(false);
+      expect(body.data.problems).toEqual([expect.stringContaining('startDateTime must be an ISO 8601 date-time')]);
+    });
+
+    test('hoursWorked out of range is a problem', async () => {
+      const { handler } = makeHandler(ONE_ROLE);
+      const body = parse(await handler.callTool('autotask_check_time_entry', { ...BOTH, hoursWorked: 0 }));
+      expect(body.data.canCreate).toBe(false);
+      expect(body.data.problems).toEqual(['hoursWorked must be a number above 0 and at most 24.']);
+    });
+
+    test('hoursWorked more than the time between start and end is a problem', async () => {
+      const { handler, createSpy } = makeHandler(ONE_ROLE);
+      const body = parse(await handler.callTool('autotask_check_time_entry', { ...BOTH, hoursWorked: 3 }));
+      expect(body.data.canCreate).toBe(false);
+      expect(body.data.problems).toEqual(['hoursWorked (3) is more than the 1 h between startDateTime and endDateTime.']);
+      const create = await handler.callTool('autotask_create_time_entry', { ...BOTH, hoursWorked: 3 });
+      expect(create.isError).toBe(true);
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    test('a valid entry passes and the times are sent exactly as given', async () => {
+      const { handler, createSpy } = makeHandler(ONE_ROLE);
+      const args = { ...BOTH, hoursWorked: 0.75 }; // less than the span (a break) is fine
+      const body = parse(await handler.callTool('autotask_check_time_entry', args));
+      expect(body.data).toEqual({
+        canCreate: true, problems: [], resourceID: 12, roleID: 7, internalBillingCodeID: null,
+        startDateTime: BOTH.startDateTime, endDateTime: BOTH.endDateTime,
+      });
+      const create = await handler.callTool('autotask_create_time_entry', args);
+      expect(create.isError).toBeFalsy();
+      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
+        roleID: 7, hoursWorked: 0.75, startDateTime: BOTH.startDateTime, endDateTime: BOTH.endDateTime,
+      }));
+    });
+  });
+
+  test('a failed default-role lookup is a tool error, not canCreate false', async () => {
+    const { service, handler } = makeHandler();
+    jest.spyOn(service, 'getResource').mockRejectedValue(new Error('Autotask API 503'));
+    const r = await handler.callTool('autotask_check_time_entry', { ...BASE });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain("Could not read resource 12's default Service Desk role");
+    expect(r.content[0]!.text).not.toContain('has no default Service Desk role');
+  });
+
+  test('a default role found among several is used without a problem', async () => {
+    const { service, handler } = makeHandler();
+    jest.spyOn(service, 'getResource').mockResolvedValue({ id: 12, defaultServiceDeskRoleID: 8 } as any);
+    const body = parse(await handler.callTool('autotask_check_time_entry', { ...BASE }));
+    expect(body.data.canCreate).toBe(true);
+    expect(body.data.roleID).toBe(8);
+  });
+
   test('a failed API call is a tool error, not canCreate false (a guard lets the write through)', async () => {
     const { handler, rolesSpy } = makeHandler();
     rolesSpy.mockRejectedValue(new Error('Autotask API 503'));

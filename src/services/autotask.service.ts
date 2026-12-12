@@ -1200,17 +1200,21 @@ export class AutotaskService {
     }
 
     // Several roles and none named: the resource's default Service Desk role, when it is one of
-    // their active roles. A failed lookup falls through to the refusal below (never a guess).
+    // their active roles. A failed lookup is an ordinary error (never a guess, and not a
+    // RoleChoiceError: nothing is known about the default role, so it is not the caller's input).
+    let resource: AutotaskResource | null;
     try {
-      const resource = await this.getResource(resourceId);
-      const def = Number(resource?.defaultServiceDeskRoleID);
-      const match = roles.find(r => r.roleID === def);
-      if (match) {
-        this.logger.info(`Resource ${resourceId}: using their default Service Desk role ${match.roleName} (${match.roleID})`);
-        return match.roleID;
-      }
+      resource = await this.getResource(resourceId);
     } catch (error) {
       this.logger.warn(`Could not read resource ${resourceId}'s default Service Desk role:`, error);
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Could not read resource ${resourceId}'s default Service Desk role to choose among their ${roles.length} active roles (${list}): ${reason}. Try again, or pass roleName (or roleID).`, { cause: error });
+    }
+    const def = Number(resource?.defaultServiceDeskRoleID);
+    const match = roles.find(r => r.roleID === def);
+    if (match) {
+      this.logger.info(`Resource ${resourceId}: using their default Service Desk role ${match.roleName} (${match.roleID})`);
+      return match.roleID;
     }
 
     throw new RoleChoiceError(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose (the resource has no default Service Desk role among them).`);

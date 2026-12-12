@@ -174,7 +174,7 @@ const TIME_ENTRY_INPUT_SCHEMA: McpTool['inputSchema'] = {
     },
     startDateTime: {
       type: 'string',
-      description: 'Start of the work, ISO 8601 with Z or an offset (e.g. 2026-12-02T16:25:00+11:00). Autotask needs a start and end on Service-ticket time entries: for a ticket entry, when both are left out they are set to end now and start hoursWorked earlier (only when dateWorked is today; for another day give them); when one is given the other is worked out from hoursWorked.'
+      description: 'Start of the work, ISO 8601 with Z or an offset (e.g. 2026-12-02T16:25:00+11:00). Autotask needs a start and end on Service-ticket time entries: for a ticket entry, when both are left out they are set to end now and start hoursWorked earlier (only when dateWorked is today; for another day give them); when one is given the other is worked out from hoursWorked; when both are given, end must be after start and hoursWorked no more than the time between them.'
     },
     endDateTime: {
       type: 'string',
