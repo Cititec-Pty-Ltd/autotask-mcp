@@ -3,11 +3,8 @@
 // description comes back empty may still hold inline images, so
 // autotask_search_ticket_notes flags it instead of presenting it as "no data".
 
-jest.mock('autotask-node', () => ({
-  AutotaskClient: {
-    create: jest.fn().mockRejectedValue(new Error('Mock: Cannot connect to Autotask API'))
-  }
-}));
+// This fork talks to Autotask through its own HTTP client, not autotask-node,
+// so there is no autotask-node module to mock.
 
 import { TOOL_DEFINITIONS } from '../src/handlers/tool.definitions';
 import { AutotaskToolHandler, flagInlineOnlyNotes } from '../src/handlers/tool.handler';
