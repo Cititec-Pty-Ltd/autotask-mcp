@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- **The ticket card shows the ticket again.** It stayed on "Loading ticket…" because it looked for its data in the text answer, which has been prose for the model since WYREAI-527. It now reads `structuredContent`, where the server puts the card, and says so when a result has no card.
+
 - **A primary company location without a phone number is refused before it is sent.** Autotask answers one with HTTP 500, which only showed after the change was approved. `autotask_create_company_location`, its check and `autotask_update_company_location` now say a phone number is needed. The new read-only `autotask_check_company_location_update` takes the update's arguments and reports `canUpdate` and the problems, so a host can refuse the change before anyone is asked to approve it.
 
 - **The ticket card shows a note as added only when it was added.** The card showed the note after any answer from `autotask_create_ticket_note`, including an error or a gateway reply that only queued it for approval. It now keeps the typed text and says whether approval was requested, the change must be confirmed in the chat, nothing was sent, or the outcome is unknown.
