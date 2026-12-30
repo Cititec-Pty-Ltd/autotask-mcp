@@ -3,7 +3,7 @@
 // checked before anything is sent, the parent is read first, a failed file does not stop the
 // rest, and the base64 content never appears in the result or the logs.
 
-import { AutotaskToolHandler, redactArgsForLog } from '../src/handlers/tool.handler';
+import { AutotaskToolHandler } from '../src/handlers/tool.handler';
 import {
   TOOL_DEFINITIONS,
   TOOL_CATEGORIES,
@@ -269,12 +269,7 @@ describe('autotask_add_attachments: the file content is never echoed', () => {
     expect(refused.content[0].text).not.toContain(secret);
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join('\n')).not.toContain(secret);
-    expect(lines.join('\n')).toContain('characters omitted');
-  });
-
-  test('redactArgsForLog replaces string data at any depth and keeps the rest', () => {
-    expect(redactArgsForLog({ ticketId: 1, data: 'QUJD', files: [{ title: 't', data: 'REVG' }], other: { data: 5 } }))
-      .toEqual({ ticketId: 1, data: '[4 characters omitted]', files: [{ title: 't', data: '[4 characters omitted]' }], other: { data: 5 } });
+    expect(lines.join('\n')).toContain('argNames');
   });
 });
 

@@ -1,9 +1,9 @@
 ---
 title: Tools Reference
-description: Complete reference for all 39 MCP tools available in the Autotask MCP Server.
+description: Reference for commonly used tools in the Autotask MCP Server.
 ---
 
-The Autotask MCP Server exposes 39 tools organized by entity type.
+The Autotask MCP Server provides 144 tools. This reference lists commonly used tools by entity type.
 
 ## Connection
 
@@ -81,7 +81,7 @@ The Autotask MCP Server exposes 39 tools organized by entity type.
 |------|-------------|----------------|
 | `autotask_get_company_note` | Get a specific company note | `companyId`, `noteId` (both required) |
 | `autotask_search_company_notes` | Search notes on a company | `companyId` (required) |
-| `autotask_create_company_note` | Add a note to a company | `companyId`, `title`, `description` (all required) |
+| `autotask_create_company_note` | Add a note to a company | `companyID`, `description`, `actionType`, `assignedResourceID` (required); `title`, `startDateTime`, `endDateTime` (`startDateTime` defaults to now; `endDateTime` defaults to `startDateTime`) |
 
 ## Attachments
 
@@ -128,7 +128,8 @@ The Autotask MCP Server exposes 39 tools organized by entity type.
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
 | `autotask_search_tasks` | Search project tasks | `projectID`, `assignedResourceID` |
-| `autotask_create_task` | Create a project task | `title`, `projectID` (required), `assignedResourceID` |
+| `autotask_create_task` | Create a project task. An assigned resource also needs a role: pass `assignedResourceRoleID` or `assignedResourceRoleName`, or omit both to use the resource's only active role | `title`, `projectID`, `status` (required), `phaseID`, `assignedResourceID`, `assignedResourceRoleID`, `assignedResourceRoleName`, `startDateTime`, `endDateTime` |
+| `autotask_update_task` | Update a project task; only provided fields change. `projectID` is read from the task when omitted | `taskId` (required), `status`, `assignedResourceID`, `assignedResourceRoleID`/`assignedResourceRoleName`, `endDateTime`, `startDateTime`, `phaseID`, `title`, `description` |
 
 ## Picklist Discovery
 
