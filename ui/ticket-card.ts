@@ -19,6 +19,7 @@
  */
 import { App } from "@modelcontextprotocol/ext-apps";
 import { writeOutcome, type WriteOutcome } from "../src/utils/write-outcome.js";
+import { ticketCardFromResult } from "../src/utils/ticket-card-result.js";
 
 interface Brand {
   name?: string;
@@ -326,26 +327,21 @@ function render(t: TicketCard): void {
   root.replaceChildren(el("div", "card", el("div", "card__bar"), body));
 }
 
-// autotask-mcp wraps tool results as { message, data } and attaches the
-// normalized card to ticket-details results as data._card.
-function extractCard(obj: unknown): TicketCard | null {
-  const o = obj as { data?: { _card?: TicketCard } };
-  const card = o?.data?._card;
-  return card && typeof card.id === "number" && card.ticketNumber ? card : null;
+/** Shown instead of "Loading ticket…" when the result carries no card. */
+function renderUnavailable(): void {
+  const root = document.getElementById("root")!;
+  root.replaceChildren(
+    el("p", "loading", "This ticket can't be shown as a card. The answer in the chat still has what was found."),
+  );
 }
 
 applyBrand();
 
 // Must be set before connect() so the initial tool-result isn't missed.
-app.ontoolresult = (result: { content?: Array<{ type: string; text?: string }> }) => {
-  const payload = (result.content ?? []).find((c) => c.type === "text");
-  if (!payload?.text) return;
-  try {
-    const card = extractCard(JSON.parse(payload.text));
-    if (card) render(card);
-  } catch {
-    /* ignore malformed payloads */
-  }
+app.ontoolresult = (result: unknown) => {
+  const card = ticketCardFromResult<TicketCard>(result);
+  if (card) render(card);
+  else renderUnavailable();
 };
 
 app.connect();

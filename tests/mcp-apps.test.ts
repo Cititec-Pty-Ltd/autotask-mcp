@@ -18,6 +18,7 @@ import {
 } from '../src/handlers/card.builder';
 import { TICKET_CARD_HTML } from '../src/generated/ticket-card-html';
 import { Logger } from '../src/utils/logger';
+import { ticketCardFromResult } from '../src/utils/ticket-card-result';
 import type { McpServerConfig } from '../src/types/mcp';
 
 const logger = new Logger('error');
@@ -255,6 +256,9 @@ describe('MCP Apps ticket card', () => {
       const structured = result.structuredContent as { data?: { _card?: Record<string, unknown> } };
       expect(structured?.data?._card).toBeDefined();
       expect(structured?.data?._card).toMatchObject({ id: 48217, ticketNumber: 'T20260717.0042' });
+
+      // What the card UI does with this exact result.
+      expect(ticketCardFromResult(result)).toMatchObject({ id: 48217, ticketNumber: 'T20260717.0042' });
     });
   });
 });
