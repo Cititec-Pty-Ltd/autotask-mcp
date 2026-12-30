@@ -567,6 +567,60 @@ describe('Feature B: autotask_merge_ticket', () => {
   });
 });
 
+describe('autotask_merge_ticket_same_company', () => {
+  const merge = (svc: any) =>
+    handler(svc).callTool('autotask_merge_ticket_same_company', { sourceTicketId: 100, targetTicketId: 200 });
+
+  test('merges two tickets of the same company without moving either', async () => {
+    const w = world();
+    w.tickets[100].companyID = 2; w.tickets[100].contractID = 601; w.tickets[100].contactID = 80;
+    const svc = fakeService(w);
+    const r = await merge(svc);
+    expect(r.isError).toBeFalsy();
+    expect(svc.updateTicket.mock.calls).toEqual([[100, { status: COMPLETE }]]);
+    expect(w.notes[200]).toHaveLength(1);
+  });
+
+  test('refuses tickets of different companies before anything is written', async () => {
+    const svc = fakeService(world());
+    const r = await merge(svc);
+    expect(r.isError).toBe(true);
+    expect(parse(r).error).toContain('belongs to Example Old Pty Ltd');
+    expect(parse(r).error).toContain('Only tickets of the same company');
+    expect(svc.updateTicket).not.toHaveBeenCalled();
+    expect(svc.createTicketNote).not.toHaveBeenCalled();
+    expect(svc.createTicketAttachment).not.toHaveBeenCalled();
+  });
+
+  test('the ordinary refusals still apply', async () => {
+    const w = world();
+    w.tickets[100].companyID = 2; w.tickets[100].status = COMPLETE;
+    expect(parse(await merge(fakeService(w))).error).toContain('already Complete');
+  });
+
+  test('the preview reports both checks', async () => {
+    const preview = async (w: any) => parse(await handler(fakeService(w))
+      .callTool('autotask_preview_ticket_merge', { sourceTicketId: 100, targetTicketId: 200 })).data;
+    const across = await preview(world());
+    expect(across).toMatchObject({ canMerge: true, blockers: [], canMergeSameCompany: false });
+    expect(across.sameCompanyBlockers).toEqual([expect.stringContaining('Only tickets of the same company')]);
+    const w = world();
+    w.tickets[100].companyID = 2;
+    expect(await preview(w)).toMatchObject({ canMerge: true, canMergeSameCompany: true, sameCompanyBlockers: [] });
+    w.tickets[100].ticketType = 3;
+    const problem = await preview(w);
+    expect(problem.canMergeSameCompany).toBe(false);
+    expect(problem.sameCompanyBlockers[0]).toContain('Problem');
+  });
+
+  test('is defined as a write in the tickets category', () => {
+    const tool = TOOL_DEFINITIONS.find(d => d.name === 'autotask_merge_ticket_same_company')!;
+    expect(tool.annotations?.readOnlyHint).toBe(false);
+    expect(tool.inputSchema.required).toEqual(['sourceTicketId', 'targetTicketId']);
+    expect(TOOL_CATEGORIES.tickets.tools).toContain('autotask_merge_ticket_same_company');
+  });
+});
+
 describe('autotask_preview_ticket_merge', () => {
   test('describes the merge, including the contract the move sets, and changes nothing', async () => {
     const w = world();
@@ -595,7 +649,10 @@ describe('autotask_preview_ticket_merge', () => {
     const h = handler(fakeService(world()));
     const same = await h.callTool('autotask_preview_ticket_merge', { sourceTicketId: 100, targetTicketId: 100 });
     expect(same.isError).toBeFalsy();
-    expect(parse(same).data).toEqual({ canMerge: false, blockers: [expect.stringContaining('same ticket')], warnings: [] });
+    expect(parse(same).data).toEqual({
+      canMerge: false, blockers: [expect.stringContaining('same ticket')],
+      canMergeSameCompany: false, sameCompanyBlockers: [expect.stringContaining('same ticket')], warnings: [],
+    });
     const missing = parse(await h.callTool('autotask_preview_ticket_merge', { sourceTicketId: 404, targetTicketId: 200 }));
     expect(missing.data.canMerge).toBe(false);
     expect(missing.data.blockers[0]).toContain('Source ticket 404 was not found');

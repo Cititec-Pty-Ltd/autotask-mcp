@@ -2311,9 +2311,13 @@ export class AutotaskToolHandler {
             ` and set its status to ${status}${a.resolution ? ' with a resolution' : ''}.`,
         };
       }],
-      ['autotask_merge_ticket', async (a) => {
+      ...(['autotask_merge_ticket', 'autotask_merge_ticket_same_company'] as const).map((tool): [string, (a: any) => Promise<{ result: any; message: string }>] => [tool, async (a) => {
         const ops = new TicketOps(s, this.picklistCache);
         const plan = await ops.planMerge(a.sourceTicketId, a.targetTicketId, noteOptions(a));
+        // Checked on the tickets as they are now, not only when the merge was proposed.
+        if (tool === 'autotask_merge_ticket_same_company' && plan.sameCompanyBlockers.length > 0) {
+          throw new TicketOpsError(`Not merged: ${plan.sameCompanyBlockers.join(' ')}`);
+        }
         const outcome = await ops.executeMerge(plan);
         const message = mergeReport(outcome, plan);
         // A partial merge is an error result, never a success: the report
@@ -2323,7 +2327,7 @@ export class AutotaskToolHandler {
           result: { sourceTicketId: plan.source.id, targetTicketId: plan.target.id, done: outcome.done, skipped: outcome.skipped },
           message,
         };
-      }],
+      }]),
       ['autotask_preview_ticket_merge', async (a) => {
         const ops = new TicketOps(s, this.picklistCache);
         let plan;
@@ -2335,13 +2339,16 @@ export class AutotaskToolHandler {
           // canMerge can refuse the proposal.
           if (!(e instanceof TicketOpsError)) throw e;
           return {
-            result: { canMerge: false, blockers: [e.message], warnings: [] },
+            result: {
+              canMerge: false, blockers: [e.message],
+              canMergeSameCompany: false, sameCompanyBlockers: [e.message], warnings: [],
+            },
             message: `autotask_merge_ticket would refuse this merge: ${e.message}`,
           };
         }
         const preview = TicketOps.describePlan(plan);
         const message = preview.canMerge
-          ? `Merging ${plan.source.ticketNumber} into ${plan.target.ticketNumber} is possible. Nothing was changed.`
+          ? `Merging ${plan.source.ticketNumber} into ${plan.target.ticketNumber} is possible${preview.canMergeSameCompany ? '' : ' only with autotask_merge_ticket, because they belong to different companies'}. Nothing was changed.`
           : `autotask_merge_ticket would refuse this merge: ${preview.blockers.join(' ')}`;
         return { result: preview, message };
       }],
