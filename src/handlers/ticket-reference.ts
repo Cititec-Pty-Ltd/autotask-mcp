@@ -228,9 +228,24 @@ export async function findTicketReference(
     warnings.push(`${ordered.length} tickets mention this; the first ${shown.length} are listed. Pass a later since date or a longer reference to narrow it.`);
   }
 
-  // Names are a convenience: a failed lookup leaves the ID.
-  const named = async (id: unknown, lookup: (id: number) => Promise<string | null>): Promise<string | null> =>
-    typeof id === 'number' ? lookup(id).catch(() => null) : null;
+  // Names are a convenience: a failed lookup leaves the ID. The tickets are already found, so a
+  // rate limit here does not throw them away: it ends the lookups and is reported with the wait.
+  let paused = false;
+  const named = async (id: unknown, lookup: (id: number) => Promise<string | null>): Promise<string | null> => {
+    if (typeof id !== 'number' || paused) return null;
+    try {
+      return await lookup(id);
+    } catch (error) {
+      if (error instanceof AutotaskRateLimitError) {
+        paused = true;
+        warnings.push(
+          'Autotask\'s rate limit was reached while reading names, so some statuses or people show as IDs. ' +
+          `Wait at least ${error.retryAfterSeconds} seconds before the next Autotask call.`
+        );
+      }
+      return null;
+    }
+  };
 
   const items: Array<Record<string, unknown>> = [];
   for (const id of shown) {

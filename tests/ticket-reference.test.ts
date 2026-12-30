@@ -140,6 +140,23 @@ describe('findTicketReference', () => {
     ]);
   });
 
+  test('a rate limit during name lookups keeps the tickets, stops the lookups and says how long to wait', async () => {
+    const limited = Object.assign(Object.create(AutotaskRateLimitError.prototype), { message: 'slow down', retryAfterSeconds: 42 });
+    const resourceName = jest.fn(async () => 'Tech One');
+    const d = {
+      ...deps({ Tickets: [VENDOR_TICKET, { ...VENDOR_TICKET, id: 21 }], Companies: COMPANIES }),
+      statusLabel: jest.fn(async () => { throw limited; }),
+      resourceName,
+    };
+    const { result, message } = await findTicketReference({ reference: REF }, d);
+    expect(result.count).toBe(2);
+    expect((result.tickets as any[])[0]).toMatchObject({ ticketID: 21, status: 1, assignedTo: 3 });
+    expect(d.statusLabel).toHaveBeenCalledTimes(1);
+    expect(resourceName).not.toHaveBeenCalled();
+    expect(result.warnings).toEqual([expect.stringContaining('at least 42 seconds')]);
+    expect(message).toContain('at least 42 seconds');
+  });
+
   test('limits tickets and matches per ticket, and says so', async () => {
     const many = Array.from({ length: ROWS_PER_SOURCE }, (_, i) => ({ ...VENDOR_TICKET, id: 1000 + i }));
     const notes = Array.from({ length: MAX_MATCHES_PER_TICKET + 2 }, (_, i) => ({
