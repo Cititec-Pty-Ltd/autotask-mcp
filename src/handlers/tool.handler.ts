@@ -23,6 +23,7 @@ import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { TicketOps, TicketOpsError, mergeReport, type TicketChangePlan } from './ticket-move.js';
 import { genericEntityHandlers, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
+import { findTicketReference, FIND_REFERENCE_TOOL_NAME } from './ticket-reference.js';
 
 const GENERIC_ENTITY_TOOL_SET = new Set(GENERIC_ENTITY_TOOL_NAMES);
 
@@ -2132,6 +2133,14 @@ export class AutotaskToolHandler {
         const r = await s.searchTickets(opts);
         return { result: r, message: `Found ${r.length} tickets` };
       }],
+      [FIND_REFERENCE_TOOL_NAME, async (a) => findTicketReference(a, {
+        queryEntity: (entity, filter, opts) => s.queryEntity(entity, filter, opts),
+        statusLabel: async (id) => {
+          const statuses = await this.picklistCache.getTicketStatuses();
+          return statuses.find((v) => String(v.value) === String(id))?.label ?? null;
+        },
+        resourceName: async (id) => (await this.getMappingService()).getResourceName(id),
+      })],
       ['autotask_count_tickets', async (a) => {
         // Same filters as autotask_search_tickets (companyID/companyId both
         // read by buildTicketFilters). No zero-filter elicitation: a count
@@ -3602,7 +3611,7 @@ export class AutotaskToolHandler {
 
       // Format and enhance response
       let responseText: string;
-      if (GENERIC_ENTITY_TOOL_SET.has(name) || (name === 'autotask_get_field_info' && args.includeEntityInfo === true)) {
+      if (GENERIC_ENTITY_TOOL_SET.has(name) || name === FIND_REFERENCE_TOOL_NAME || (name === 'autotask_get_field_info' && args.includeEntityInfo === true)) {
         // Raw rows or metadata of any entity: returned as Autotask sent them,
         // without the company/resource name lookups the typed tools add.
         responseText = JSON.stringify({ message, data: result });

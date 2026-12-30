@@ -3,7 +3,7 @@ title: Tools Reference
 description: Reference for commonly used tools in the Autotask MCP Server.
 ---
 
-The Autotask MCP Server provides 144 tools. This reference lists commonly used tools by entity type.
+The Autotask MCP Server provides 145 tools. This reference lists commonly used tools by entity type.
 
 ## Connection
 
