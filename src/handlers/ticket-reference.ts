@@ -54,7 +54,6 @@ export interface ReferenceSearchDeps {
   queryEntity(entity: string, filter: QueryFilter[], opts: { maxRecords: number; includeFields?: string[] | undefined }): Promise<any[]>;
   /** Status label for a ticket status ID. */
   statusLabel(id: number): Promise<string | null>;
-  resourceName(id: number): Promise<string | null>;
   now?: () => Date;
 }
 
@@ -231,10 +230,10 @@ export async function findTicketReference(
   // Names are a convenience: a failed lookup leaves the ID. The tickets are already found, so a
   // rate limit here does not throw them away: it ends the lookups and is reported with the wait.
   let paused = false;
-  const named = async (id: unknown, lookup: (id: number) => Promise<string | null>): Promise<string | null> => {
-    if (typeof id !== 'number' || paused) return null;
+  const optional = async <T>(lookup: () => Promise<T>, fallback: T): Promise<T> => {
+    if (paused) return fallback;
     try {
-      return await lookup(id);
+      return await lookup();
     } catch (error) {
       if (error instanceof AutotaskRateLimitError) {
         paused = true;
@@ -243,17 +242,33 @@ export async function findTicketReference(
           `Wait at least ${error.retryAfterSeconds} seconds before the next Autotask call.`
         );
       }
-      return null;
+      return fallback;
     }
   };
+
+  // One request for every assignee. The shared name cache is not used here because it turns a
+  // rate limit into "Unknown Resource".
+  const people = new Map<number, string>();
+  const assigneeIDs = [...new Set(shown.map((id) => tickets.get(id)?.assignedResourceID).filter((id) => typeof id === 'number'))];
+  if (assigneeIDs.length > 0) {
+    const rows = await optional(() => deps.queryEntity('Resources', [{ op: 'in', field: 'id', value: assigneeIDs }], {
+      maxRecords: assigneeIDs.length,
+      includeFields: ['id', 'firstName', 'lastName'],
+    }), []);
+    for (const row of rows) {
+      const name = [row?.firstName, row?.lastName].filter(Boolean).join(' ');
+      if (typeof row?.id === 'number' && name) people.set(row.id, name);
+    }
+  }
 
   const items: Array<Record<string, unknown>> = [];
   for (const id of shown) {
     const ticket = tickets.get(id);
     const found = matches.get(id) ?? [];
     const company = companies.get(ticket?.companyID);
-    const status = await named(ticket?.status, deps.statusLabel);
-    const assignedTo = await named(ticket?.assignedResourceID, deps.resourceName);
+    const status = typeof ticket?.status === 'number'
+      ? await optional(() => deps.statusLabel(ticket.status), null)
+      : null;
     items.push({
       ticketID: id,
       ...(ticket && {
@@ -262,7 +277,7 @@ export async function findTicketReference(
         status: status ?? ticket.status,
         companyID: ticket.companyID,
         ...(company && { company: company.companyName, isCustomer: isCustomer(id) }),
-        ...(typeof ticket.assignedResourceID === 'number' && { assignedTo: assignedTo ?? ticket.assignedResourceID }),
+        ...(typeof ticket.assignedResourceID === 'number' && { assignedTo: people.get(ticket.assignedResourceID) ?? ticket.assignedResourceID }),
         createDate: ticket.createDate,
       }),
       foundIn: found.slice(0, MAX_MATCHES_PER_TICKET),

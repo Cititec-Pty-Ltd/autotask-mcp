@@ -2139,7 +2139,6 @@ export class AutotaskToolHandler {
           const statuses = await this.picklistCache.getTicketStatuses();
           return statuses.find((v) => String(v.value) === String(id))?.label ?? null;
         },
-        resourceName: async (id) => (await this.getMappingService()).getResourceName(id),
       })],
       ['autotask_count_tickets', async (a) => {
         // Same filters as autotask_search_tickets (companyID/companyId both

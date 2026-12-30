@@ -25,10 +25,11 @@ const COMPANIES = [
   { id: 7, companyName: 'Vendor Co', companyType: 7 },
   { id: 8, companyName: 'Customer Co', companyType: 1 },
 ];
+const RESOURCES = [{ id: 3, firstName: 'Tech', lastName: 'One' }];
 const TIME = { id: 90, ticketID: 10, dateWorked: '2026-06-11T00:00:00Z', summaryNotes: `Case number: ${REF}`, internalNotes: null };
 
 type Rows = any[] | Error;
-function deps(rows: { Tickets?: Rows; TicketNotes?: Rows; TimeEntries?: Rows; Companies?: Rows; byId?: Rows }) {
+function deps(rows: { Tickets?: Rows; TicketNotes?: Rows; TimeEntries?: Rows; Companies?: Rows; Resources?: Rows; byId?: Rows }) {
   const queryEntity = jest.fn(async (entity: string, filter: any[]) => {
     const key = entity === 'Tickets' && filter[0].op === 'in' ? 'byId' : entity;
     const value = (rows as Record<string, Rows | undefined>)[key] ?? [];
@@ -38,7 +39,6 @@ function deps(rows: { Tickets?: Rows; TicketNotes?: Rows; TimeEntries?: Rows; Co
   return {
     queryEntity,
     statusLabel: async (id: number) => (id === 5 ? 'Complete' : 'New'),
-    resourceName: async () => 'Tech One',
     now: () => NOW,
   };
 }
@@ -83,7 +83,7 @@ describe('extractAround', () => {
 
 describe('findTicketReference', () => {
   test('finds a customer ticket through its time entry and lists it before the vendor ticket', async () => {
-    const d = deps({ Tickets: [VENDOR_TICKET], TimeEntries: [TIME], byId: [CUSTOMER_TICKET], Companies: COMPANIES });
+    const d = deps({ Tickets: [VENDOR_TICKET], TimeEntries: [TIME], byId: [CUSTOMER_TICKET], Companies: COMPANIES, Resources: RESOURCES });
     const { result, message } = await findTicketReference({ reference: REF }, d);
     expect(message).toBe(`2 tickets mention "${REF}" (since 2025-06-30)`);
     expect(result.warnings).toBeUndefined();
@@ -128,9 +128,8 @@ describe('findTicketReference', () => {
 
   test('still lists tickets when details, companies or names cannot be read', async () => {
     const d = {
-      ...deps({ Tickets: [VENDOR_TICKET], TimeEntries: [TIME], byId: new Error('x'), Companies: new Error('x') }),
+      ...deps({ Tickets: [VENDOR_TICKET], TimeEntries: [TIME], byId: new Error('x'), Companies: new Error('x'), Resources: new Error('x') }),
       statusLabel: async () => { throw new Error('x'); },
-      resourceName: async () => { throw new Error('x'); },
     };
     const { result } = await findTicketReference({ reference: REF }, d);
     expect(result.warnings).toHaveLength(2);
@@ -142,19 +141,25 @@ describe('findTicketReference', () => {
 
   test('a rate limit during name lookups keeps the tickets, stops the lookups and says how long to wait', async () => {
     const limited = Object.assign(Object.create(AutotaskRateLimitError.prototype), { message: 'slow down', retryAfterSeconds: 42 });
-    const resourceName = jest.fn(async () => 'Tech One');
     const d = {
-      ...deps({ Tickets: [VENDOR_TICKET, { ...VENDOR_TICKET, id: 21 }], Companies: COMPANIES }),
+      ...deps({ Tickets: [VENDOR_TICKET, { ...VENDOR_TICKET, id: 21 }], Companies: COMPANIES, Resources: RESOURCES }),
       statusLabel: jest.fn(async () => { throw limited; }),
-      resourceName,
     };
     const { result, message } = await findTicketReference({ reference: REF }, d);
     expect(result.count).toBe(2);
-    expect((result.tickets as any[])[0]).toMatchObject({ ticketID: 21, status: 1, assignedTo: 3 });
+    expect((result.tickets as any[])[0]).toMatchObject({ ticketID: 21, status: 1, assignedTo: 'Tech One' });
     expect(d.statusLabel).toHaveBeenCalledTimes(1);
-    expect(resourceName).not.toHaveBeenCalled();
     expect(result.warnings).toEqual([expect.stringContaining('at least 42 seconds')]);
     expect(message).toContain('at least 42 seconds');
+  });
+
+  test('a rate limit reading assignees is reported too, and no status is looked up after it', async () => {
+    const limited = Object.assign(Object.create(AutotaskRateLimitError.prototype), { message: 'slow down', retryAfterSeconds: 42 });
+    const d = { ...deps({ Tickets: [VENDOR_TICKET], Companies: COMPANIES, Resources: limited }), statusLabel: jest.fn(async () => 'New') };
+    const { result } = await findTicketReference({ reference: REF }, d);
+    expect((result.tickets as any[])[0]).toMatchObject({ ticketID: 20, status: 1, assignedTo: 3 });
+    expect(d.statusLabel).not.toHaveBeenCalled();
+    expect(result.warnings).toEqual([expect.stringContaining('at least 42 seconds')]);
   });
 
   test('limits tickets and matches per ticket, and says so', async () => {
