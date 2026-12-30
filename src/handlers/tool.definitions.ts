@@ -4,6 +4,7 @@
 import { McpTool } from './tool.handler.js';
 import { TICKET_CARD_META } from './card.builder.js';
 import { GENERIC_ENTITY_TOOLS, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
+import { FIND_REFERENCE_TOOL } from './ticket-reference.js';
 
 // Contract shell fields shared by autotask_create_contract and
 // autotask_create_contracts_bulk (issue #237). Field names match the
@@ -686,7 +687,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     name: 'autotask_search_tickets',
     description:
       'Search tickets by words in the title or description, company, assignee, queue, status, priority or dates; all filters combine (AND). ' +
-      'To find a ticket by what it is about, use title (or text for title-or-description); searchTerm is only a ticket number prefix. ' +
+      'To find a ticket by what it is about, use title (or text for title-or-description); searchTerm is only a ticket number prefix. For a vendor case, order or serial number use autotask_find_ticket_reference, which also reads notes and time entries. ' +
       'Omitting status leaves out Complete tickets: pass status 5 to search Complete ones.Use autotask_get_ticket_details for full data. Max 500/page.',
     inputSchema: {
       type: 'object',
@@ -1002,8 +1003,33 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
   {
+    name: 'autotask_merge_ticket_same_company',
+    description: 'Merge a duplicate ticket into another ticket of the SAME company; refused when the two tickets belong to different companies. ' +
+      'Otherwise the same as autotask_merge_ticket, and NOT Autotask\'s native merge (the Autotask API has none): it copies the source\'s description, notes and ticket file attachments ' +
+      'to the target, adds a note to both tickets and sets the source to Complete. Problem and Change Request tickets and an already Complete source are refused. ' +
+      'Running it again after a partial failure skips what is already done. ' +
+      'autotask_preview_ticket_merge shows what it will do first (canMergeSameCompany, sameCompanyBlockers).',
+    annotations: {
+      title: 'Merge ticket within one company (copy into target, close source)',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourceTicketId: { type: 'number', description: 'ID of the ticket to merge (it is closed afterwards)' },
+        targetTicketId: { type: 'number', description: 'ID of the ticket that receives the content' },
+        noteType: { type: 'number', description: 'Note type for the merge notes. Default: the tenant\'s default ticket note type.' },
+        publish: { type: 'number', description: 'Visibility of the merge notes. Default: the tenant\'s "Internal ..." visibility. See autotask_get_field_info (entityType "TicketNotes", fieldName "publish").' }
+      },
+      required: ['sourceTicketId', 'targetTicketId']
+    }
+  },
+  {
     name: 'autotask_preview_ticket_merge',
-    description: 'Read-only. Shows what autotask_merge_ticket would do for these two tickets, and whether it would refuse (canMerge, blockers): the company move and the contract it sets, the notes and attachments it copies, what happens to the source. Changes nothing.',
+    description: 'Read-only. Shows what autotask_merge_ticket would do for these two tickets, and whether it would refuse (canMerge, blockers; canMergeSameCompany and sameCompanyBlockers for autotask_merge_ticket_same_company): the company move and the contract it sets, the notes and attachments it copies, what happens to the source. Changes nothing.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
@@ -4222,6 +4248,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       required: ['method', 'path']
     }
   },
+  FIND_REFERENCE_TOOL,
   ...GENERIC_ENTITY_TOOLS
 ];
 
@@ -4239,8 +4266,8 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
     tools: ['autotask_search_contacts', 'autotask_create_contact']
   },
   tickets: {
-    description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets',
-    tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_move_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_add_attachments', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
+    description: 'Search, create, update tickets and manage ticket notes, attachments, charges, audit history, additional contacts and configuration items, and checklist libraries; count tickets; find tickets by a vendor case, order or serial number',
+    tools: ['autotask_search_tickets', 'autotask_find_ticket_reference', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_move_ticket', 'autotask_merge_ticket', 'autotask_merge_ticket_same_company', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_add_attachments', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
   },
   projects: {
     description: 'Search and create projects, create and update tasks, phases, and project notes',

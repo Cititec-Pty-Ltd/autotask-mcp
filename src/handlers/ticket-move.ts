@@ -620,10 +620,18 @@ export class TicketOps {
       return p;
     });
 
+    // For autotask_merge_ticket_same_company, which never moves a ticket to another company.
+    const targetCompany = await this.companyRef(target.companyID);
+    const sameCompanyBlockers = source.companyID === target.companyID ? [] : [
+      `${sourceNumber} belongs to ${sourceCompany.name} and ${targetNumber} to ${targetCompany.name}. ` +
+        'Only tickets of the same company can be merged here; merging across companies needs autotask_merge_ticket.',
+    ];
+
     const plan: MergePlan = {
       source: { id: source.id as number, ticketNumber: sourceNumber, title: source.title ?? '', company: sourceCompany, status: source.status },
-      target: { id: target.id as number, ticketNumber: targetNumber, title: target.title ?? '', company: await this.companyRef(target.companyID), status: target.status },
+      target: { id: target.id as number, ticketNumber: targetNumber, title: target.title ?? '', company: targetCompany, status: target.status },
       blockers,
+      sameCompanyBlockers,
       warnings,
       notes,
       attachments,
@@ -649,6 +657,8 @@ export class TicketOps {
     return {
       canMerge: plan.blockers.length === 0,
       blockers: plan.blockers,
+      canMergeSameCompany: plan.blockers.length + plan.sameCompanyBlockers.length === 0,
+      sameCompanyBlockers: [...plan.sameCompanyBlockers, ...plan.blockers],
       warnings: plan.warnings,
       source: `${plan.source.ticketNumber}: ${plan.source.title}`,
       sourceCompany: plan.source.company.name,
@@ -820,6 +830,8 @@ export interface MergePlan {
   source: MergeTicketRef;
   target: MergeTicketRef;
   blockers: string[];
+  /** Why a merge limited to one company would be refused (empty when both tickets have the same company). */
+  sameCompanyBlockers: string[];
   warnings: string[];
   companyChange?: TicketChangePlan;
   completeStatus?: number;
@@ -839,6 +851,9 @@ export interface MergePlan {
 export interface MergePreview {
   canMerge: boolean;
   blockers: string[];
+  /** The same check for autotask_merge_ticket_same_company: every blocker, plus different companies. */
+  canMergeSameCompany: boolean;
+  sameCompanyBlockers: string[];
   warnings: string[];
   source: string;
   sourceCompany: string;
@@ -865,7 +880,7 @@ export interface MergeOutcome {
 export function mergeReport(o: MergeOutcome, plan: MergePlan): string {
   const head = o.ok
     ? `Merged ${plan.source.ticketNumber} into ${plan.target.ticketNumber} (copied, not an Autotask merge: Autotask shows no merge link).`
-    : `The merge of ${plan.source.ticketNumber} into ${plan.target.ticketNumber} did NOT complete. Fix the failure and run autotask_merge_ticket again: steps already done are skipped.`;
+    : `The merge of ${plan.source.ticketNumber} into ${plan.target.ticketNumber} did NOT complete. Fix the failure and run the same merge again: steps already done are skipped.`;
   const parts = [head];
   if (o.done.length) parts.push('Done: ' + o.done.join(' '));
   if (o.failed.length) parts.push('Failed: ' + o.failed.join(' '));

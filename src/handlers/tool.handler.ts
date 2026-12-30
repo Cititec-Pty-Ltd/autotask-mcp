@@ -23,6 +23,7 @@ import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { TicketOps, TicketOpsError, mergeReport, type TicketChangePlan } from './ticket-move.js';
 import { genericEntityHandlers, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
+import { findTicketReference, FIND_REFERENCE_TOOL_NAME } from './ticket-reference.js';
 
 const GENERIC_ENTITY_TOOL_SET = new Set(GENERIC_ENTITY_TOOL_NAMES);
 
@@ -2132,6 +2133,13 @@ export class AutotaskToolHandler {
         const r = await s.searchTickets(opts);
         return { result: r, message: `Found ${r.length} tickets` };
       }],
+      [FIND_REFERENCE_TOOL_NAME, async (a) => findTicketReference(a, {
+        queryEntity: (entity, filter, opts) => s.queryEntity(entity, filter, opts),
+        statusLabel: async (id) => {
+          const statuses = await this.picklistCache.getTicketStatuses();
+          return statuses.find((v) => String(v.value) === String(id))?.label ?? null;
+        },
+      })],
       ['autotask_count_tickets', async (a) => {
         // Same filters as autotask_search_tickets (companyID/companyId both
         // read by buildTicketFilters). No zero-filter elicitation: a count
@@ -2303,9 +2311,13 @@ export class AutotaskToolHandler {
             ` and set its status to ${status}${a.resolution ? ' with a resolution' : ''}.`,
         };
       }],
-      ['autotask_merge_ticket', async (a) => {
+      ...(['autotask_merge_ticket', 'autotask_merge_ticket_same_company'] as const).map((tool): [string, (a: any) => Promise<{ result: any; message: string }>] => [tool, async (a) => {
         const ops = new TicketOps(s, this.picklistCache);
         const plan = await ops.planMerge(a.sourceTicketId, a.targetTicketId, noteOptions(a));
+        // Checked on the tickets as they are now, not only when the merge was proposed.
+        if (tool === 'autotask_merge_ticket_same_company' && plan.sameCompanyBlockers.length > 0) {
+          throw new TicketOpsError(`Not merged: ${plan.sameCompanyBlockers.join(' ')}`);
+        }
         const outcome = await ops.executeMerge(plan);
         const message = mergeReport(outcome, plan);
         // A partial merge is an error result, never a success: the report
@@ -2315,7 +2327,7 @@ export class AutotaskToolHandler {
           result: { sourceTicketId: plan.source.id, targetTicketId: plan.target.id, done: outcome.done, skipped: outcome.skipped },
           message,
         };
-      }],
+      }]),
       ['autotask_preview_ticket_merge', async (a) => {
         const ops = new TicketOps(s, this.picklistCache);
         let plan;
@@ -2327,13 +2339,16 @@ export class AutotaskToolHandler {
           // canMerge can refuse the proposal.
           if (!(e instanceof TicketOpsError)) throw e;
           return {
-            result: { canMerge: false, blockers: [e.message], warnings: [] },
+            result: {
+              canMerge: false, blockers: [e.message],
+              canMergeSameCompany: false, sameCompanyBlockers: [e.message], warnings: [],
+            },
             message: `autotask_merge_ticket would refuse this merge: ${e.message}`,
           };
         }
         const preview = TicketOps.describePlan(plan);
         const message = preview.canMerge
-          ? `Merging ${plan.source.ticketNumber} into ${plan.target.ticketNumber} is possible. Nothing was changed.`
+          ? `Merging ${plan.source.ticketNumber} into ${plan.target.ticketNumber} is possible${preview.canMergeSameCompany ? '' : ' only with autotask_merge_ticket, because they belong to different companies'}. Nothing was changed.`
           : `autotask_merge_ticket would refuse this merge: ${preview.blockers.join(' ')}`;
         return { result: preview, message };
       }],
@@ -3602,7 +3617,7 @@ export class AutotaskToolHandler {
 
       // Format and enhance response
       let responseText: string;
-      if (GENERIC_ENTITY_TOOL_SET.has(name) || (name === 'autotask_get_field_info' && args.includeEntityInfo === true)) {
+      if (GENERIC_ENTITY_TOOL_SET.has(name) || name === FIND_REFERENCE_TOOL_NAME || (name === 'autotask_get_field_info' && args.includeEntityInfo === true)) {
         // Raw rows or metadata of any entity: returned as Autotask sent them,
         // without the company/resource name lookups the typed tools add.
         responseText = JSON.stringify({ message, data: result });

@@ -2,6 +2,10 @@
 
 ### Added
 
+- **Merge duplicates within one company.** `autotask_merge_ticket_same_company` does what `autotask_merge_ticket` does but refuses tickets of different companies, so a deployment can offer it more widely than the merge that can move a ticket to another company. `autotask_preview_ticket_merge` reports `canMergeSameCompany` and `sameCompanyBlockers`.
+
+- **Find tickets by a reference number.** The new read-only `autotask_find_ticket_reference` searches tickets, ticket notes and time entries for a vendor case, order or serial number, in every status, for the last year by default. `autotask_search_tickets` reads only titles and descriptions, so it missed a case number a technician recorded in a note or time entry. Customer tickets are listed before vendor tickets, each with a short extract showing where the reference was found. The answer says when one of the three could not be searched or a limit was reached.
+
 - **`autotask_update_task`, task phase and role on create, and a nullable ticket SLA** ([WYREAI-576](https://linear.app/wyre-ai/issue/WYREAI-576)). `autotask_create_task` accepts `phaseID` and an assigned resource role (`assignedResourceRoleID` or `assignedResourceRoleName`, or the resource's only active role). New `autotask_update_task` updates status, assignee and role, dates, phase, title, description, and estimated hours; `projectID` is read from the task when omitted. A role-only update resolves the role from the current assignee and does not send that assignee back, so a concurrent reassignment is not overwritten. `billingCodeID` is accepted on task create and update, so an assigned task can include the work-type billing code Autotask requires. `autotask_update_ticket` accepts `serviceLevelAgreementID: null` to clear the SLA. If collection PATCH returns 404 (Zone DE1), the PUT fallback reads the ticket and keeps fields the caller did not send, while an explicit SLA null still clears the SLA.
 
 ### Security
