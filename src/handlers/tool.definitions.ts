@@ -929,6 +929,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         source: {
           type: 'number',
           description: 'Ticket source ID (picklist, e.g. Phone, Email, Portal). Use autotask_get_field_info (entityType "Tickets", fieldName "source") to discover valid values.'
+        },
+        serviceLevelAgreementID: {
+          type: ['number', 'null'],
+          description: 'Service Level Agreement (SLA) ID to apply to the ticket, or null to remove the SLA. While a ticket has an SLA, Autotask recomputes its due date from the SLA, so a dueDateTime you set can spring back; clearing the SLA (null) stops due dates from being recomputed.'
         }
       },
       required: ['ticketId']
@@ -1989,18 +1993,30 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         title: {
           type: 'string',
-          description: 'Note title'
+          description: 'Note title (sent as the CompanyNotes `name` field, max 128 characters)'
         },
         description: {
           type: 'string',
-          description: 'Note content'
+          description: 'Note content (sent as the CompanyNotes `note` field)'
         },
         actionType: {
           type: 'number',
-          description: 'Action type for the note'
+          description: 'Action type picklist ID. Tenant-specific — use autotask_get_field_info with entityType "CompanyNotes" and fieldName "actionType" to discover valid IDs.'
+        },
+        assignedResourceID: {
+          type: 'number',
+          description: 'Resource (user) the note is assigned to. Use autotask_search_resources to find the ID.'
+        },
+        startDateTime: {
+          type: 'string',
+          description: 'ISO 8601 start date-time. Defaults to now.'
+        },
+        endDateTime: {
+          type: 'string',
+          description: 'ISO 8601 end date-time. Defaults to startDateTime.'
         }
       },
-      required: ['companyID', 'description']
+      required: ['companyID', 'description', 'actionType', 'assignedResourceID']
     }
   },
 
@@ -3311,7 +3327,19 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         assignedResourceID: {
           type: 'number',
-          description: 'Assigned resource ID'
+          description: 'Assigned resource ID. Autotask also requires that resource\'s role: pass assignedResourceRoleID or assignedResourceRoleName, or omit both and the resource\'s only active role is used (several roles = an error naming them).'
+        },
+        assignedResourceRoleID: {
+          type: 'number',
+          description: 'Role ID for the assigned resource — one of that resource\'s roles (see autotask_search_resource_roles). Resolved automatically when omitted.'
+        },
+        assignedResourceRoleName: {
+          type: 'string',
+          description: 'Name of the assigned resource\'s role, e.g. "Help Desk", used instead of assignedResourceRoleID when the resource holds several roles.'
+        },
+        phaseID: {
+          type: 'number',
+          description: 'Project phase ID to place the task under (see autotask_list_phases). Omit to create the task at the project level.'
         },
         estimatedHours: {
           type: 'number',
@@ -3325,12 +3353,78 @@ export const TOOL_DEFINITIONS: McpTool[] = [
           type: 'string',
           description: 'Task start date/time (ISO format)'
         },
+        billingCodeID: {
+          type: 'number',
+          description: 'Work type billing code ID. Autotask requires a work-type billing code when the task has a primary assigned resource.'
+        },
         endDateTime: {
           type: 'string',
           description: 'Task end date/time (ISO format)'
         }
       },
       required: ['projectID', 'title', 'status']
+    }
+  },
+  {
+    name: 'autotask_update_task',
+    description: 'Update an existing project task (PATCH /Projects/{projectID}/Tasks). Only provided fields are changed. Use it to reassign a task, change its status, or move its dates. projectID is looked up from the task when omitted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        taskId: {
+          type: 'number',
+          description: 'The ID of the task to update'
+        },
+        projectID: {
+          type: 'number',
+          description: 'Project the task belongs to. Optional: read from the task when omitted (one extra GET).'
+        },
+        title: {
+          type: 'string',
+          description: 'Task title'
+        },
+        description: {
+          type: 'string',
+          description: 'Task description'
+        },
+        status: {
+          type: 'number',
+          description: 'Task status picklist ID (commonly 1=New, 2=In Progress, 5=Complete; tenant-specific - see autotask_get_field_info with entityType "Tasks", fieldName "status")'
+        },
+        assignedResourceID: {
+          type: 'number',
+          description: 'Assigned resource ID. Autotask also requires that resource\'s role: pass assignedResourceRoleID or assignedResourceRoleName, or omit both and the resource\'s only active role is used (several roles = an error naming them).'
+        },
+        assignedResourceRoleID: {
+          type: 'number',
+          description: 'Role ID for the assigned resource — one of that resource\'s roles (see autotask_search_resource_roles). Resolved automatically when omitted.'
+        },
+        assignedResourceRoleName: {
+          type: 'string',
+          description: 'Name of the assigned resource\'s role, e.g. "Help Desk", used instead of assignedResourceRoleID when the resource holds several roles.'
+        },
+        phaseID: {
+          type: 'number',
+          description: 'Project phase ID to move the task under (see autotask_list_phases).'
+        },
+        estimatedHours: {
+          type: 'number',
+          description: 'Estimated hours for the task'
+        },
+        startDateTime: {
+          type: 'string',
+          description: 'Task start date/time (ISO 8601)'
+        },
+        billingCodeID: {
+          type: 'number',
+          description: 'Work type billing code ID. Autotask requires a work-type billing code when the task has a primary assigned resource.'
+        },
+        endDateTime: {
+          type: 'string',
+          description: 'Task end date/time (ISO 8601)'
+        }
+      },
+      required: ['taskId']
     }
   },
 
@@ -4149,8 +4243,8 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
     tools: ['autotask_search_tickets', 'autotask_count_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_move_ticket', 'autotask_merge_ticket', 'autotask_preview_ticket_merge', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_add_attachments', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_list_ticket_additional_contacts', 'autotask_add_ticket_additional_contact', 'autotask_remove_ticket_additional_contact', 'autotask_list_ticket_additional_configuration_items', 'autotask_add_ticket_additional_configuration_item', 'autotask_remove_ticket_additional_configuration_item', 'autotask_search_checklist_libraries', 'autotask_apply_ticket_checklist_library', 'autotask_create_checklist_library', 'autotask_add_checklist_library_items', 'autotask_complete_ticket']
   },
   projects: {
-    description: 'Search and create projects, tasks, phases, and project notes',
-    tools: ['autotask_search_projects', 'autotask_create_project', 'autotask_search_tasks', 'autotask_create_task', 'autotask_list_phases', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note']
+    description: 'Search and create projects, create and update tasks, phases, and project notes',
+    tools: ['autotask_search_projects', 'autotask_create_project', 'autotask_search_tasks', 'autotask_create_task', 'autotask_update_task', 'autotask_list_phases', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note']
   },
   time_and_billing: {
     description: 'Time entries, billing items, and expense management',

@@ -974,7 +974,14 @@ export class AutotaskHttpClient {
     entity: string,
     id: number,
     body: Record<string, any>,
-    { putFallback = true }: { putFallback?: boolean } = {}
+    {
+      putFallback = true,
+      preserveFieldsOnPutFallback,
+    }: {
+      putFallback?: boolean;
+      /** When set, a 404 PUT fallback first reads the record and copies these fields, then overlays `body`. */
+      preserveFieldsOnPutFallback?: readonly string[];
+    } = {}
   ): Promise<void> {
     try {
       await this.request<void>('PATCH', `/${entity}`, { ...body, id });
@@ -983,7 +990,19 @@ export class AutotaskHttpClient {
         this.logger.debug(
           `Autotask PATCH /${entity} returned 404 (likely Zone DE1) — retrying as PUT /${entity}/${id}`
         );
-        await this.request<void>('PUT', `/${entity}/${id}`, { ...body, id });
+        let putBody: Record<string, any> = { ...body, id };
+        if (preserveFieldsOnPutFallback) {
+          const current = await this.get<Record<string, any>>(entity, id);
+          if (!current) throw err;
+          const preserved: Record<string, any> = {};
+          for (const field of preserveFieldsOnPutFallback) {
+            if (current[field] !== undefined) preserved[field] = current[field];
+          }
+          // Overlay the sparse update last so an explicit null (for example
+          // clearing serviceLevelAgreementID) is kept.
+          putBody = { ...preserved, ...body, id };
+        }
+        await this.request<void>('PUT', `/${entity}/${id}`, putBody);
         return;
       }
       throw err;
@@ -1091,15 +1110,17 @@ export class AutotaskHttpClient {
         `/${parentEntity}/${parentId}/${childEntity}/query`,
         body
       );
-      return res?.items || [];
+      return (res?.items || []).slice(0, pageSize);
     } catch (err) {
       if (isNotFound(err)) {
-        // Fallback: GET /{Parent}/{id}/{Child} returns { items: [...] }
+        // Fallback: GET /{Parent}/{id}/{Child} returns { items: [...] }. It
+        // takes no MaxRecords and returns a full page (up to 500), so apply
+        // the caller's limit here.
         const res = await this.request<QueryResponse<T>>(
           'GET',
           `/${parentEntity}/${parentId}/${childEntity}`
         );
-        return res?.items || [];
+        return (res?.items || []).slice(0, pageSize);
       }
       throw err;
     }

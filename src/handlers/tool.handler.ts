@@ -134,6 +134,34 @@ const OPPORTUNITY_WRITABLE_FIELDS = [
   'userDefinedFields'
 ] as const;
 
+// Fields accepted by autotask_create_task / autotask_update_task, in
+// Autotask's own casing. Keep in sync with tool.definitions.ts. Tool-only
+// helpers (assignedResourceRoleName, taskId) never reach the Autotask body.
+const TASK_WRITABLE_FIELDS = [
+  'projectID',
+  'title',
+  'description',
+  'status',
+  'assignedResourceID',
+  'assignedResourceRoleID',
+  'billingCodeID',
+  'phaseID',
+  'estimatedHours',
+  'taskType',
+  'startDateTime',
+  'endDateTime'
+] as const;
+
+function buildTaskPayload(args: Record<string, any>): Record<string, any> {
+  const payload: Record<string, any> = {};
+  for (const field of TASK_WRITABLE_FIELDS) {
+    if (args[field] !== undefined) {
+      payload[field] = args[field];
+    }
+  }
+  return payload;
+}
+
 /** A new ticket's due date may lag the clock by this much (the model's clock and ours differ). */
 export const DUE_DATE_PAST_GRACE_MS = 5 * 60 * 1000;
 
@@ -174,20 +202,6 @@ function requireId(args: Record<string, any>, field: string, hint: string): numb
     throw new Error(`${field} must be a positive integer ID (got ${JSON.stringify(value)}). ${hint}`);
   }
   return value;
-}
-
-/**
- * A copy of tool arguments that is safe to log: every string `data` field (base64 file
- * content, at any depth) is replaced by its length.
- */
-export function redactArgsForLog(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactArgsForLog);
-  if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    out[k] = k === 'data' && typeof v === 'string' ? `[${v.length} characters omitted]` : redactArgsForLog(v);
-  }
-  return out;
 }
 
 /** One validated file of an autotask_add_attachments call. */
@@ -777,6 +791,36 @@ export interface McpToolResult {
    */
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+}
+
+/**
+ * Added to a child search's message when it returned as many rows as its limit: Autotask gives no
+ * total, so without this a full ticket's first 25 notes read as all of them.
+ */
+function atLimitNote(count: number, pageSize: unknown, defaultSize: number, maxSize: number): string {
+  const limit = typeof pageSize === 'number' && pageSize > 0 ? pageSize : defaultSize;
+  if (count < limit) return '';
+  return limit < maxSize
+    ? `. This is the limit of ${limit}, so there may be more: pass a larger pageSize (up to ${maxSize})`
+    : `. This is the limit of ${limit}, so there may be more in Autotask`;
+}
+
+/** Strict ISO 8601 date-time: YYYY-MM-DDTHH:MM[:SS[.sss]] with optional Z or +/-HH:MM offset, and a real calendar date. */
+function isIso8601DateTime(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,7})?)?(Z|[+-]\d{2}:\d{2})?$/.exec(value);
+  if (!m) return false;
+  const [year, month, day, hour, minute] = [m[1], m[2], m[3], m[4], m[5]].map(Number);
+  const second = m[6] === undefined ? 0 : Number(m[6]);
+  if (month! < 1 || month! > 12 || hour! > 23 || minute! > 59 || second > 59) return false;
+  const leap = (year! % 4 === 0 && year! % 100 !== 0) || year! % 400 === 0;
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month! - 1]!;
+  if (day! < 1 || day! > daysInMonth) return false;
+  if (m[7] && m[7] !== 'Z') {
+    const [oh, om] = m[7].slice(1).split(':').map(Number);
+    if (oh! > 23 || om! > 59) return false;
+  }
+  return true;
 }
 
 export class AutotaskToolHandler {
@@ -2622,8 +2666,59 @@ export class AutotaskToolHandler {
         const r = await s.searchTasks(a); return { result: r, message: `Found ${r.length} tasks` };
       }],
       ['autotask_create_task', async (a) => {
-        const taskData = { ...a, taskType: a.taskType ?? 1 };
-        const id = await s.createTask(taskData); return { result: id, message: `Successfully created task with ID: ${id}` };
+        const payload = buildTaskPayload({ ...a, taskType: a.taskType ?? 1 });
+        // Autotask refuses a task assigned to a resource without that
+        // resource's role, same rule as tickets.
+        await this.fillAssignedResourceRole(payload, a.assignedResourceRoleName);
+        const id = await s.createTask(payload); return { result: id, message: `Successfully created task with ID: ${id}` };
+      }],
+      ['autotask_update_task', async (a) => {
+        const { taskId, ...rest } = a;
+        if (typeof taskId !== 'number' || !Number.isInteger(taskId) || taskId <= 0) {
+          throw new Error('taskId is required and must be a positive integer');
+        }
+        // projectID becomes a URL path segment, so only a positive integer.
+        if (rest.projectID != null && (typeof rest.projectID !== 'number' || !Number.isInteger(rest.projectID) || rest.projectID <= 0)) {
+          throw new Error('projectID must be a positive integer');
+        }
+        const payload = buildTaskPayload(rest);
+        const roleName = typeof rest.assignedResourceRoleName === 'string' && rest.assignedResourceRoleName.trim() !== ''
+          ? rest.assignedResourceRoleName
+          : undefined;
+        if (Object.keys(payload).filter(k => k !== 'projectID').length === 0 && roleName === undefined) {
+          throw new Error('Nothing to update: pass at least one task field (status, assignedResourceID, endDateTime, ...)');
+        }
+        // Tasks are only writable through their parent project
+        // (PATCH /Projects/{projectID}/Tasks). Read the task when the caller
+        // didn't name the project, or changes only the role of the current
+        // assignee (a role must belong to the assigned resource).
+        const roleOnly = payload.assignedResourceID == null &&
+          (payload.assignedResourceRoleID != null || roleName !== undefined);
+        if (payload.projectID == null || roleOnly) {
+          const task = await s.getTask(taskId);
+          if (!task) throw new Error(`No Task found matching "${taskId}"`);
+          if (payload.projectID == null) {
+            if (typeof task.projectID !== 'number') {
+              throw new Error(`Task ${taskId} has no projectID; pass projectID explicitly`);
+            }
+            payload.projectID = task.projectID;
+          }
+          if (roleOnly) {
+            if (typeof task.assignedResourceID !== 'number') {
+              throw new Error(`Task ${taskId} has no assigned resource; pass assignedResourceID with the role`);
+            }
+            // Resolve a role name against the assignee we read, but do not
+            // copy that assignee into the PATCH. Autotask PATCH updates only
+            // the fields in the body, so omitting assignedResourceID leaves
+            // whoever is assigned now, including a concurrent reassignment.
+            if (roleName !== undefined && payload.assignedResourceRoleID == null) {
+              payload.assignedResourceRoleID = await s.resolveRoleForResource(task.assignedResourceID, roleName);
+            }
+          }
+        }
+        await this.fillAssignedResourceRole(payload, roleName);
+        await s.updateTask(taskId, payload);
+        return { result: taskId, message: `Successfully updated task ${taskId}` };
       }],
 
       // Phases
@@ -2640,7 +2735,7 @@ export class AutotaskToolHandler {
       }],
       ['autotask_search_ticket_notes', async (a) => {
         const r = flagInlineOnlyNotes(await s.searchTicketNotes(a.ticketId, { pageSize: a.pageSize }));
-        return { result: r, message: `Found ${r.length} ticket notes` };
+        return { result: r, message: `Found ${r.length} ticket notes${atLimitNote(r.length, a.pageSize, 25, 100)}` };
       }],
       ['autotask_create_ticket_note', async (a) => {
         if (a.noteType === undefined || a.noteType === null) {
@@ -2824,7 +2919,7 @@ export class AutotaskToolHandler {
         const r = await s.getProjectNote(a.projectId, a.noteId); return { result: r, message: 'Project note retrieved successfully' };
       }],
       ['autotask_search_project_notes', async (a) => {
-        const r = await s.searchProjectNotes(a.projectId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} project notes` };
+        const r = await s.searchProjectNotes(a.projectId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} project notes${atLimitNote(r.length, a.pageSize, 25, 100)}` };
       }],
       ['autotask_create_project_note', async (a) => {
         const id = await s.createProjectNote(a.projectId, { title: a.title, description: a.description, noteType: a.noteType, publish: a.publish ?? 1, isAnnouncement: a.isAnnouncement ?? false });
@@ -2834,10 +2929,32 @@ export class AutotaskToolHandler {
         const r = await s.getCompanyNote(a.companyId, a.noteId); return { result: r, message: 'Company note retrieved successfully' };
       }],
       ['autotask_search_company_notes', async (a) => {
-        const r = await s.searchCompanyNotes(a.companyId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} company notes` };
+        const r = await s.searchCompanyNotes(a.companyId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} company notes${atLimitNote(r.length, a.pageSize, 25, 100)}` };
       }],
       ['autotask_create_company_note', async (a) => {
-        const id = await s.createCompanyNote(a.companyId, { title: a.title, description: a.description, actionType: a.actionType });
+        if (a.actionType === undefined || a.actionType === null) {
+          throw new Error('actionType is required. Picklist values are tenant-specific — call autotask_get_field_info with entityType "CompanyNotes" and fieldName "actionType" to discover the correct ID.');
+        }
+        if (a.assignedResourceID === undefined || a.assignedResourceID === null) {
+          throw new Error('assignedResourceID is required — the resource (user) the note is assigned to. Use autotask_search_resources to find the ID.');
+        }
+        for (const field of ['startDateTime', 'endDateTime'] as const) {
+          if (a[field] !== undefined && a[field] !== null && !isIso8601DateTime(a[field])) {
+            throw new Error(`${field} must be an ISO 8601 date-time (e.g. 2026-11-30T14:00:00Z)`);
+          }
+        }
+        const id = await s.createCompanyNote(a.companyId, {
+          title: a.title,
+          description: a.description,
+          // Native CompanyNotes fields are forwarded too, so the service can
+          // let them win over the title/description aliases.
+          ...(a.name !== undefined ? { name: a.name } : {}),
+          ...(a.note !== undefined ? { note: a.note } : {}),
+          actionType: a.actionType,
+          assignedResourceID: a.assignedResourceID,
+          ...(a.startDateTime != null ? { startDateTime: a.startDateTime } : {}),
+          ...(a.endDateTime != null ? { endDateTime: a.endDateTime } : {}),
+        });
         return { result: id, message: `Successfully created company note with ID: ${id}` };
       }],
 
@@ -2854,7 +2971,7 @@ export class AutotaskToolHandler {
         return { result: r, message };
       }],
       ['autotask_search_ticket_attachments', async (a) => {
-        const r = await s.searchTicketAttachments(a.ticketId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} ticket attachments` };
+        const r = await s.searchTicketAttachments(a.ticketId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} ticket attachments${atLimitNote(r.length, a.pageSize, 10, 50)}` };
       }],
       ['autotask_get_ticket_note_attachment', async (a) => {
         const r = await s.getTicketNoteAttachment(a.ticketNoteId, a.attachmentId, {
@@ -2868,7 +2985,7 @@ export class AutotaskToolHandler {
         return { result: r, message };
       }],
       ['autotask_search_ticket_note_attachments', async (a) => {
-        const r = await s.searchTicketNoteAttachments(a.ticketNoteId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} ticket note attachments` };
+        const r = await s.searchTicketNoteAttachments(a.ticketNoteId, { pageSize: a.pageSize }); return { result: r, message: `Found ${r.length} ticket note attachments${atLimitNote(r.length, a.pageSize, 10, 50)}` };
       }],
       ['autotask_create_ticket_attachment', async (a) => {
         // Never log `data` (base64 file bytes) — can be large / contain PII.
@@ -3462,7 +3579,8 @@ export class AutotaskToolHandler {
     // at each of the ~20 individual read sites across this file — every
     // handler below can keep reading whichever key it already used.
     const args = normalizeCompanyIdAlias(rawArgs);
-    this.logger.debug(`Calling tool: ${name}`, redactArgsForLog(args));
+    // Argument names only: values can hold customer PII (names, emails, note text) or revert payloads.
+    this.logger.debug(`Calling tool: ${name}`, { argNames: Object.keys(args ?? {}) });
 
     try {
       const handler = this.getDispatchTable().get(name);
