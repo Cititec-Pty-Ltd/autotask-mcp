@@ -202,18 +202,18 @@ export function contractChargeHandlers(s: ContractChargeService): Array<[string,
 
     const ids = [...new Set<number>(rows.map((r: { c: Row }) => r.c.contractID))];
     const first = rows.map((r: { fields: Row }) => r.fields.datePurchased as string).sort()[0];
-    const [{ contracts, companies }, past, codes] = await Promise.all([
+    const [{ contracts, companies }, past] = await Promise.all([
       contractsOf(ids),
       s.queryEntity('ContractCharges', [
         { op: 'in', field: 'contractID', value: ids },
         { op: 'gte', field: 'datePurchased', value: `${addDays(first, -LOOK_BACK_DAYS)}T00:00:00Z` },
       ], { maxRecords: MAX_ROWS }),
-      byId('BillingCodes', rows.map((r: { fields: Row }) => r.fields.billingCodeID).filter(isId), ['name', 'isActive']),
     ]);
     // A cut-off list could hide the charge that makes this one a duplicate.
     if (past.length >= MAX_ROWS) { problems.push('These contracts have too many charges to check for duplicates at once. Send fewer contracts.'); return plan; }
 
     const added: Array<{ contractID: number; name: string; month: string }> = [];
+    const coded: Array<{ where: string; id: number; copied: boolean }> = [];
     for (const { where, c, fields } of rows as Array<{ where: string; c: Row; fields: Row }>) {
       const contract = contracts.get(c.contractID);
       if (!contract) { problems.push(`${where}contract ${c.contractID} was not found.`); continue; }
@@ -245,11 +245,7 @@ export function contractChargeHandlers(s: ContractChargeService): Array<[string,
       for (const f of ['description', 'notes']) if (body[f] === '') delete body[f];
 
       if (body.billingCodeID === undefined) problems.push(`${where}there is no earlier "${fields.name}" charge on this contract to copy from, so give billingCodeID (the material code).`);
-      else if (fields.billingCodeID !== undefined) {
-        const code = codes.get(fields.billingCodeID);
-        if (!code) problems.push(`${where}billing code ${fields.billingCodeID} was not found.`);
-        else if (code.isActive === false) problems.push(`${where}billing code ${fields.billingCodeID} "${code.name}" is not active.`);
-      }
+      else coded.push({ where, id: body.billingCodeID, copied: fields.billingCodeID === undefined });
       if (body.unitCost === undefined) warnings.push(`${where}no unitCost was given, so the cost is saved as Autotask's default.`);
       if (contract.status === 0) warnings.push(`${where}the contract is inactive.`);
       const d = fields.datePurchased;
@@ -257,6 +253,14 @@ export function contractChargeHandlers(s: ContractChargeService): Array<[string,
         warnings.push(`${where}${auDate(d)} is outside the contract's dates (${auDate(day(contract.startDate))} to ${auDate(day(contract.endDate))}).`);
       }
       plan.charges.push({ company, contract: contract.contractName, contractID: c.contractID, body, copiedFrom: last?.id ?? null });
+    }
+    // Copied codes too: one may have been switched off since the last charge.
+    const codes = await byId('BillingCodes', coded.map(c => c.id), ['name', 'isActive']);
+    for (const { where, id, copied } of coded) {
+      const code = codes.get(id);
+      const which = `${where}billing code ${id}${code ? ` "${code.name}"` : ''}${copied ? ', copied from the last charge,' : ''}`;
+      if (!code) problems.push(`${which} was not found.`);
+      else if (code.isActive === false) problems.push(`${which} is not active. Give another billingCodeID.`);
     }
     plan.total = plan.charges.reduce((sum, c) => sum + cents(c.body.unitPrice * c.body.unitQuantity), 0) / 100;
     if (problems.length === 0 && cents(a.totalAmount) !== cents(plan.total)) {

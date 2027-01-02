@@ -54,7 +54,7 @@ const base: Record<string, Answer> = {
     { id: 11, contractName: 'Phones B', companyID: 2, status: 1 }),
   'POST /Companies/query': items({ id: 1, companyName: 'Example One' }, { id: 2, companyName: 'Example Two' }),
   'POST /ContractCharges/query': items(LAST),
-  'POST /BillingCodes/query': items({ id: 41, name: 'Parts', isActive: true }, { id: 42, name: 'Old', isActive: false }),
+  'POST /BillingCodes/query': items({ id: 40, name: 'Goods', isActive: true }, { id: 41, name: 'Parts', isActive: true }, { id: 42, name: 'Old', isActive: false }),
 };
 const DEC = { companyName: 'example one', contractID: 10, name: 'call charges', datePurchased: '2026-12-31', unitPrice: 5.1 };
 const TWO = { companyName: 'Example Two', contractID: 11, name: 'Setup', datePurchased: '2026-12-31', unitPrice: 10, unitCost: 4, unitQuantity: 2, billingCodeID: 41 };
@@ -120,6 +120,11 @@ describe('adding charges', () => {
       expect(r.text).toContain('No charge was added');
     }
     expect(writes()).toEqual([]);
+  });
+
+  it('refuses a copied material code that has been switched off since', async () => {
+    mockRoutes({ ...base, 'POST /BillingCodes/query': items({ id: 40, name: 'Goods', isActive: false }) });
+    expect((await check({ charges: [DEC], totalAmount: 5.1 })).problems[0]).toContain('copied from the last charge, is not active');
   });
 
   it('warns about a date outside the contract', async () => {
