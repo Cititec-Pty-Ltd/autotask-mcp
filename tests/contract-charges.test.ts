@@ -168,6 +168,7 @@ describe('changing and deleting', () => {
     mockRoutes(open);
     expect((await check({ action: 'delete', chargeId: 100, companyName: 'Example Two' })).problems[0]).toContain('belongs to');
     expect((await check({ chargeId: 100, companyName: 'Example One', unitPrice: 3.39 })).problems[0]).toContain('Nothing to change');
+    expect((await check({ chargeId: 100, companyName: 'Example One', billingCodeID: 42 })).problems[0]).toContain('is not active');
     expect(writes()).toEqual([]);
   });
 });

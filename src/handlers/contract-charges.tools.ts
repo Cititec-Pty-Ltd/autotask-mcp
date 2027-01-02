@@ -179,6 +179,16 @@ export function contractChargeHandlers(s: ContractChargeService): Array<[string,
     return { contracts, companies };
   };
 
+  async function checkCodes(coded: Array<{ where: string; id: number; copied: boolean }>, problems: string[]): Promise<void> {
+    const codes = await byId('BillingCodes', coded.map(c => c.id), ['name', 'isActive']);
+    for (const { where, id, copied } of coded) {
+      const code = codes.get(id);
+      const which = `${where}billing code ${id}${code ? ` "${code.name}"` : ''}${copied ? ', copied from the last charge,' : ''}`;
+      if (!code) problems.push(`${which} was not found.`);
+      else if (code.isActive === false) problems.push(`${which} is not active. Give another billingCodeID.`);
+    }
+  }
+
   async function planCreate(a: Row): Promise<CreatePlan> {
     const plan: CreatePlan = { problems: [], warnings: [], charges: [], total: 0 };
     const { problems, warnings } = plan;
@@ -255,13 +265,7 @@ export function contractChargeHandlers(s: ContractChargeService): Array<[string,
       plan.charges.push({ company, contract: contract.contractName, contractID: c.contractID, body, copiedFrom: last?.id ?? null });
     }
     // Copied codes too: one may have been switched off since the last charge.
-    const codes = await byId('BillingCodes', coded.map(c => c.id), ['name', 'isActive']);
-    for (const { where, id, copied } of coded) {
-      const code = codes.get(id);
-      const which = `${where}billing code ${id}${code ? ` "${code.name}"` : ''}${copied ? ', copied from the last charge,' : ''}`;
-      if (!code) problems.push(`${which} was not found.`);
-      else if (code.isActive === false) problems.push(`${which} is not active. Give another billingCodeID.`);
-    }
+    await checkCodes(coded, problems);
     plan.total = plan.charges.reduce((sum, c) => sum + cents(c.body.unitPrice * c.body.unitQuantity), 0) / 100;
     if (problems.length === 0 && cents(a.totalAmount) !== cents(plan.total)) {
       problems.push(`totalAmount is ${money(a.totalAmount)}, but the charges add up to ${money(plan.total)}.`);
@@ -296,6 +300,7 @@ export function contractChargeHandlers(s: ContractChargeService): Array<[string,
       plan.changes.push({ field: f, from: old, to: v });
       plan.body[f] = f === 'datePurchased' ? `${v}T00:00:00Z` : v;
     }
+    if (isId(plan.body.billingCodeID)) await checkCodes([{ where: '', id: plan.body.billingCodeID, copied: false }], problems);
     if (plan.changes.length === 0) problems.push('Nothing to change: the charge already has these values.');
     return plan;
   }
