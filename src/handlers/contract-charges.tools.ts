@@ -111,8 +111,8 @@ export const CONTRACT_CHARGE_TOOLS: McpTool[] = [
   },
   {
     name: 'autotask_delete_contract_charge',
-    description: 'DESTRUCTIVE, cannot be undone. Delete a contract charge that has not been billed yet. Confirm with the user first.',
-    annotations: write('Delete contract charge (cannot be undone)', true, false),
+    description: '⚠ DESTRUCTIVE, cannot be undone. Delete a contract charge that has not been billed yet. Confirm with the user first.',
+    annotations: { title: 'Delete contract charge (cannot be undone)', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: { type: 'object', properties: { chargeId: CHARGE_ID, companyName: COMPANY }, required: ['chargeId', 'companyName'] },
   },
 ];

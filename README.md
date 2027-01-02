@@ -527,7 +527,7 @@ The server provides 161 tools for interacting with Autotask:
 - `autotask_add_service_to_bundle` - Add a service to a bundle
 - `autotask_remove_service_from_bundle` - Remove a service from a bundle
 
-### Contract Charges
+#### Contract Charges
 
 - `autotask_list_contract_charges` - List contract charges by contract, date, name or billed state
 - `autotask_check_contract_charges` - Read-only: checks adding, changing or deleting contract charges without doing it

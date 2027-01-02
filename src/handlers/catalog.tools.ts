@@ -154,7 +154,7 @@ export const CATALOG_TOOLS: McpTool[] = [
   ),
   tool(
     'autotask_delete_service_bundle',
-    'DESTRUCTIVE, cannot be undone. Deletes a service bundle; the services in it are kept. Refused when a contract uses the bundle: switch it off with isActive false instead. Confirm with the user first.',
+    '⚠ DESTRUCTIVE, cannot be undone. Deletes a service bundle; the services in it are kept. Refused when a contract uses the bundle: switch it off with isActive false instead. Confirm with the user first.',
     { ...BUNDLE_ID, ...CURRENT_NAME }, ['serviceBundleId', 'currentName'], write('Delete service bundle (cannot be undone)', true, false)
   ),
   tool(
@@ -164,7 +164,7 @@ export const CATALOG_TOOLS: McpTool[] = [
   ),
   tool(
     'autotask_remove_service_from_bundle',
-    'Remove a service from a service bundle; the service itself is kept. Autotask may recalculate the bundle price.',
+    '⚠ DESTRUCTIVE. Remove a service from a service bundle; the service itself is kept. Autotask may recalculate the bundle price.',
     { ...BUNDLE_ID, ...ROW_ID }, ['serviceBundleId', 'bundleServiceId'], write('Remove service from bundle', true, false)
   ),
 ];
