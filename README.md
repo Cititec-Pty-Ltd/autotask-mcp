@@ -10,7 +10,7 @@
 
 **Give your AI assistant direct access to Autotask.** Search tickets, create time entries, look up companies, manage projects — all through natural language. No more copy-pasting between browser tabs and chat windows.
 
-This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects Claude (or any MCP-compatible AI) to your Autotask PSA environment. Your AI assistant gets 146 tools covering the operations MSP teams use daily: ticket triage, time logging, company lookups, project management, billing review, and more.
+This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects Claude (or any MCP-compatible AI) to your Autotask PSA environment. Your AI assistant gets 156 tools covering the operations MSP teams use daily: ticket triage, time logging, company lookups, project management, billing review, and more.
 
 If you run an MSP on Autotask and you're tired of the context-switching tax, this is for you.
 
@@ -56,7 +56,7 @@ See [Installation](#installation) for Docker and from-source methods.
 
 - **🔌 MCP Protocol Compliance**: Full support for MCP resources and tools
 - **🎴 Interactive Ticket Card (MCP Apps)**: `autotask_get_ticket_details` renders as an interactive card in MCP Apps hosts (Claude Desktop/web) with an in-card "Add note" round-trip; neutral theme by default, brandable via `MCP_BRAND_*` env vars. In every host, the text the assistant reads carries the full ticket: description, contact, linked configuration item, custom fields (UDFs), recent notes and the complete record as JSON
-- **🛠️ Comprehensive API Coverage**: 146 tools spanning companies, contacts, tickets, projects, billing items, time entries, notes, attachments, and more
+- **🛠️ Comprehensive API Coverage**: 156 tools spanning companies, contacts, tickets, projects, billing items, time entries, notes, attachments, and more
 - **🔍 Advanced Search**: Powerful search capabilities with filters across all entities
 - **📝 CRUD Operations**: Create, read, update operations for core Autotask entities
 - **🔄 ID-to-Name Mapping**: Automatic resolution of company and resource IDs to human-readable names
@@ -435,7 +435,7 @@ Resources provide read-only access to Autotask data:
 
 ### Tools
 
-The server provides 146 tools for interacting with Autotask:
+The server provides 156 tools for interacting with Autotask:
 
 #### Company Operations
 - `autotask_search_companies` - Search companies with filters
@@ -516,6 +516,16 @@ The server provides 146 tools for interacting with Autotask:
 - `autotask_update_company_location` - Change fields on a company location (only those given); refuses a no-op, a name another location at the company already has, or a primary location left without a phone number
 - `autotask_check_product` - Read-only: whether `autotask_create_product` would create a product, any existing product with the same name or the same manufacturer and model, and the body it would send
 - `autotask_create_product` - Create a product with its manufacturer and manufacturer product name, copying billing settings from `templateProductId` (or a given `productBillingCodeID`). If one with the same name, or the same manufacturer and model, exists (any case, even inactive), nothing is created and it is returned. Documentation tools that sync from Autotask take a configuration item's manufacturer and model from its product.
+- `autotask_check_service` - Read-only: checks a service create, or an update when `serviceId` is given, without sending it: problems, old and new values, price warnings
+- `autotask_create_service` - Create a recurring service in the catalogue. Refused when the name exists
+- `autotask_update_service` - Update a service, or switch it off with `isActive: false` (the API cannot delete services)
+- `autotask_check_service_bundle` - Read-only: the same check for every service bundle change
+- `autotask_list_service_bundle_services` - List the services in a bundle
+- `autotask_create_service_bundle` - Create an empty service bundle. Refused when the name exists
+- `autotask_update_service_bundle` - Update a bundle's own fields
+- `autotask_delete_service_bundle` - Delete a bundle. Refused when a contract uses it
+- `autotask_add_service_to_bundle` - Add a service to a bundle
+- `autotask_remove_service_from_bundle` - Remove a service from a bundle
 
 #### Task Operations
 - `autotask_search_tasks` - Search project tasks

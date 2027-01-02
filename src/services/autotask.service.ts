@@ -1116,6 +1116,9 @@ export class AutotaskService {
       if (o.searchTerm) {
         filters.push({ op: 'contains', field: 'projectName', value: o.searchTerm });
       }
+      if (typeof o.projectNumber === 'string' && o.projectNumber.trim() !== '') {
+        filters.push({ op: 'beginsWith', field: 'projectNumber', value: o.projectNumber.trim() });
+      }
       mergeFilterEscapeHatch(filters, options.filter);
 
       const { items: projects } = await this.queryPage<AutotaskProject>(
@@ -3346,6 +3349,71 @@ export class AutotaskService {
     const http = await this.ensureClient();
     await http.childUpdate('Companies', companyId, 'Locations', id, changes);
     this.logger.info(`Updated company location ${id} for company ${companyId}`);
+  }
+
+  // Service catalogue writes. getContractRecurringLines caches services and bundles by ID, so each
+  // write refreshes its entry; replacing it (not deleting it) leaves a call already under way intact.
+
+  private async refreshCatalogCache(entity: 'Services' | 'ServiceBundles', id: number): Promise<void> {
+    const cache = entity === 'Services' ? this.serviceCatalogCache : this.bundleCatalogCache;
+    if (!cache.has(id)) return;
+    try {
+      cache.set(id, entity === 'Services' ? await this.getService(id) : await this.getServiceBundle(id));
+    } catch {
+      cache.delete(id);
+    }
+  }
+
+  /** Services or bundles whose name contains the longest word of `name`; the caller compares names exactly. */
+  async findCatalogItemsLike(entity: 'Services' | 'ServiceBundles', name: string): Promise<any[]> {
+    const http = await this.ensureClient();
+    const word = name.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), '');
+    const rows = await http.query<any>(entity, [{ op: 'contains', field: 'name', value: word }], { maxRecords: 500 });
+    if (rows.length < 500) return rows;
+    // Too many to have read them all: the exact name (Autotask compares it without case).
+    return [...rows, ...(await http.query<any>(entity, [{ op: 'eq', field: 'name', value: name }], { maxRecords: 500 }))]
+      .filter((r, i, all) => all.findIndex(x => x.id === r.id) === i);
+  }
+
+  async createCatalogItem(entity: 'Services' | 'ServiceBundles', body: Record<string, any>): Promise<number> {
+    const http = await this.ensureClient();
+    const id = await http.create(entity, body);
+    this.logger.info(`Created ${entity} record ${id}`);
+    return id;
+  }
+
+  async updateCatalogItem(entity: 'Services' | 'ServiceBundles', id: number, changes: Record<string, any>): Promise<void> {
+    const http = await this.ensureClient();
+    // No PUT fallback: a PUT blanks every field left out of the body.
+    await http.update(entity, id, changes, { putFallback: false });
+    this.logger.info(`Updated ${entity} record ${id}: ${Object.keys(changes).join(', ')}`);
+    await this.refreshCatalogCache(entity, id);
+  }
+
+  async deleteServiceBundle(id: number): Promise<void> {
+    const http = await this.ensureClient();
+    await http.delete('ServiceBundles', id);
+    this.logger.info(`Deleted service bundle ${id}`);
+    await this.refreshCatalogCache('ServiceBundles', id);
+  }
+
+  async listServiceBundleServices(serviceBundleId: number): Promise<any[]> {
+    const http = await this.ensureClient();
+    return http.query<any>('ServiceBundleServices', [{ op: 'eq', field: 'serviceBundleID', value: serviceBundleId }], { maxRecords: 500 });
+  }
+
+  /** Adding and removing work only through /ServiceBundles/{id}/Services. */
+  async addServiceToBundle(serviceBundleID: number, serviceID: number): Promise<number> {
+    const http = await this.ensureClient();
+    const id = await http.childCreate('ServiceBundles', serviceBundleID, 'Services', { serviceBundleID, serviceID });
+    await this.refreshCatalogCache('ServiceBundles', serviceBundleID);
+    return id;
+  }
+
+  async removeServiceFromBundle(serviceBundleID: number, rowId: number): Promise<void> {
+    const http = await this.ensureClient();
+    await http.childDelete('ServiceBundles', serviceBundleID, 'Services', rowId);
+    await this.refreshCatalogCache('ServiceBundles', serviceBundleID);
   }
 
   async createProduct(product: Record<string, unknown>): Promise<number> {

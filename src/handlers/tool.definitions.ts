@@ -5,6 +5,7 @@ import { McpTool } from './tool.handler.js';
 import { TICKET_CARD_META } from './card.builder.js';
 import { GENERIC_ENTITY_TOOLS, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
 import { FIND_REFERENCE_TOOL } from './ticket-reference.js';
+import { CATALOG_TOOLS, CATALOG_TOOL_NAMES } from './catalog.tools.js';
 
 // Contract shell fields shared by autotask_create_contract and
 // autotask_create_contracts_bulk (issue #237). Field names match the
@@ -238,6 +239,10 @@ const TIME_ENTRY_INPUT_SCHEMA: McpTool['inputSchema'] = {
     internalNotes: {
       type: 'string',
       description: 'Internal notes for the time entry'
+    },
+    appendToResolution: {
+      type: 'boolean',
+      description: 'true also adds summaryNotes to the end of the ticket\'s Resolution, like the "append to resolution" box in Autotask. Ticket entries only; internalNotes are never added.'
     }
   },
   required: ['dateWorked', 'hoursWorked', 'summaryNotes']
@@ -1301,6 +1306,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         searchTerm: {
           type: 'string',
           description: 'Search term for project name'
+        },
+        projectNumber: {
+          type: 'string',
+          description: 'Project number, or the start of one (e.g. P20261201.0001)'
         },
         companyID: {
           type: 'number',
@@ -2793,6 +2802,9 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
 
+  // Service catalogue checks and writes
+  ...CATALOG_TOOLS,
+
   // Service Bundle tools
   {
     name: 'autotask_get_service_bundle',
@@ -3569,7 +3581,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       properties: {
         entityType: {
           type: 'string',
-          description: 'The Autotask entity type (e.g., "Tickets", "Companies", "Contacts", "Projects", "ProjectTasks", "TicketNotes"). Note: project tasks use "ProjectTasks" (or "Tasks" which auto-maps). See Autotask REST API entity names.'
+          description: 'The Autotask entity type (e.g., "Tickets", "Companies", "Contacts", "Projects", "Tasks", "TicketNotes", "ContractNotes"). Use the Autotask REST API entity name, in any case, singular or plural. Project tasks are "Tasks" and project phases are "Phases".'
         },
         fieldName: {
           type: 'string',
@@ -4283,7 +4295,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   products_and_services: {
     description: 'Products, services, and service bundles catalog',
-    tools: ['autotask_get_product', 'autotask_search_products', 'autotask_check_product', 'autotask_create_product', 'autotask_get_service', 'autotask_search_services', 'autotask_get_service_bundle', 'autotask_search_service_bundles']
+    tools: ['autotask_get_product', 'autotask_search_products', 'autotask_check_product', 'autotask_create_product', 'autotask_get_service', 'autotask_search_services', 'autotask_get_service_bundle', 'autotask_search_service_bundles', ...CATALOG_TOOL_NAMES]
   },
   resources: {
     description: 'Search for Autotask resources (technicians/staff)',

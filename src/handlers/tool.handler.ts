@@ -23,6 +23,8 @@ import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { TicketOps, TicketOpsError, mergeReport, type TicketChangePlan } from './ticket-move.js';
 import { genericEntityHandlers, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
+import { catalogHandlers } from './catalog.tools.js';
+import { resolveFieldInfoEntity } from '../utils/field-info-entity.js';
 import { findTicketReference, FIND_REFERENCE_TOOL_NAME } from './ticket-reference.js';
 
 const GENERIC_ENTITY_TOOL_SET = new Set(GENERIC_ENTITY_TOOL_NAMES);
@@ -365,6 +367,28 @@ export function completeTicketTimes(
  * autotask_check_time_entry reports it as a problem.
  */
 export class TimeEntryProblem extends Error {}
+
+/** Tickets.resolution's longest value. */
+const RESOLUTION_MAX_LENGTH = 32000;
+
+/** A blank line between the old and new text, as Autotask's own "append to resolution" does. */
+function joinResolution(existing: unknown, addition: string): string {
+  return typeof existing === 'string' && existing.length > 0 ? `${existing}\r\n\r\n${addition}` : addition;
+}
+
+/** One resolution append at a time per ticket in this process: each reads the text and writes it back. */
+const resolutionQueue = new Map<number, Promise<unknown>>();
+
+async function inResolutionQueue<T>(ticketId: number, fn: () => Promise<T>): Promise<T> {
+  const turn = (resolutionQueue.get(ticketId) ?? Promise.resolve()).then(fn, fn);
+  const settled = turn.catch(() => undefined);
+  resolutionQueue.set(ticketId, settled);
+  try {
+    return await turn;
+  } finally {
+    if (resolutionQueue.get(ticketId) === settled) resolutionQueue.delete(ticketId);
+  }
+}
 
 /** hoursWorked on a ticket time entry: a number above 0 and at most 24, else a TimeEntryProblem. */
 function checkTimeEntryHours(hours: unknown): asserts hours is number {
@@ -1838,6 +1862,15 @@ export class AutotaskToolHandler {
     if (a.projectID !== undefined) {
       throw new TimeEntryProblem(`Autotask time entries cannot be logged against a project. Log the time against a task within project ${a.projectID} (taskID), against a ticket (ticketID), or omit both for Regular Time.`);
     }
+    if (a.appendToResolution !== undefined && typeof a.appendToResolution !== 'boolean') {
+      throw new TimeEntryProblem('appendToResolution must be true or false.');
+    }
+    if (a.appendToResolution === true) {
+      if (!a.ticketID || a.taskID) throw new TimeEntryProblem('appendToResolution works only on a ticket time entry: give ticketID and leave out taskID.');
+      if (typeof a.summaryNotes !== 'string' || a.summaryNotes.trim() === '') {
+        throw new TimeEntryProblem('appendToResolution needs summaryNotes: that is the text it adds to the resolution.');
+      }
+    }
     // If no resource specified at all, prompt the user
     if (!a.resourceID && !a.resourceName) {
       return 'Please specify who is logging this time. Provide a resourceName (e.g., "Will Spence") or resourceID.';
@@ -1929,7 +1962,45 @@ export class AutotaskToolHandler {
       }
     }
     delete a.roleName;
+    if (a.appendToResolution === true) {
+      const ticket = await s.getTicket(a.ticketID, true);
+      if (!ticket) throw new TimeEntryProblem(`Ticket ${a.ticketID} was not found.`);
+      const length = joinResolution((ticket as Record<string, any>).resolution, a.summaryNotes).length;
+      if (length > RESOLUTION_MAX_LENGTH) {
+        throw new TimeEntryProblem(`With these notes the ticket's resolution would be ${length} characters; the limit is ${RESOLUTION_MAX_LENGTH}.`);
+      }
+    }
     return null;
+  }
+
+  /**
+   * Adds a saved time entry's summary notes to its ticket's resolution. Autotask has no time entry
+   * field for this, so it is a second write. The entry exists by now, so nothing here throws: an
+   * error would read as "not created" and the time would be logged twice.
+   */
+  private async appendToResolution(ticketId: number, notes: string, timeEntryId: number): Promise<{ result: any; message: string }> {
+    const s = this.autotaskService;
+    const created = `Successfully created time entry with ID: ${timeEntryId}`;
+    const failed = (why: string): { result: any; message: string } => ({
+      result: { timeEntryId, resolutionAppended: false, reason: why },
+      message: `${created}. WARNING: the notes were not confirmed in the resolution of ticket ${ticketId} (${why}). Do NOT create the time entry again. Read the ticket's resolution, and add the notes with autotask_update_ticket if they are missing.`,
+    });
+    try {
+      return await inResolutionQueue(ticketId, async () => {
+        const ticket = await s.getTicket(ticketId, true);
+        if (!ticket) return failed('the ticket could not be read');
+        const next = joinResolution((ticket as Record<string, any>).resolution, notes);
+        if (next.length > RESOLUTION_MAX_LENGTH) return failed(`the resolution would be over ${RESOLUTION_MAX_LENGTH} characters`);
+        await s.updateTicket(ticketId, { resolution: next } as any);
+        return {
+          result: { timeEntryId, resolutionAppended: true },
+          message: `${created}. Added its summary notes to the resolution of ticket ${ticketId}.`,
+        };
+      });
+    } catch (e) {
+      const status = vendorStatus(e);
+      return failed(status !== undefined ? `Autotask answered HTTP ${status}` : 'the update failed without an answer from Autotask');
+    }
   }
 
   private async resolveTimeEntryRoleID(a: Record<string, any>): Promise<number> {
@@ -2466,7 +2537,11 @@ export class AutotaskToolHandler {
       ['autotask_create_time_entry', async (a) => {
         const prompt = await this.prepareTimeEntry(a);
         if (prompt) return { result: null, message: prompt };
-        const id = await s.createTimeEntry(a); return { result: id, message: `Successfully created time entry with ID: ${id}` };
+        // Not a time entry field: Autotask refuses fields it does not know.
+        const { appendToResolution, ...entry } = a;
+        const id = await s.createTimeEntry(entry);
+        if (appendToResolution === true) return this.appendToResolution(entry.ticketID, entry.summaryNotes, id);
+        return { result: id, message: `Successfully created time entry with ID: ${id}` };
       }],
       ['autotask_check_time_entry', async (a) => {
         // Read-only: the same preparation as autotask_create_time_entry, on a
@@ -3410,16 +3485,7 @@ export class AutotaskToolHandler {
         if (typeof rawEntityType !== 'string' || rawEntityType.length === 0) {
           throw new Error('entityType is required — e.g. { "entityType": "Tickets" } or { "entityType": "TicketNotes", "fieldName": "noteType" }');
         }
-        // Normalize common entity type aliases to correct Autotask REST API names
-        const entityAliases: Record<string, string> = {
-          'tasks': 'ProjectTasks',
-          'task': 'ProjectTasks',
-          'projecttask': 'ProjectTasks',
-          'ticketnotes': 'TicketNotes',
-          'projectnotes': 'ProjectNotes',
-          'companynotes': 'CompanyNotes',
-        };
-        const entityType = entityAliases[rawEntityType.toLowerCase()] || rawEntityType;
+        const entityType = resolveFieldInfoEntity(rawEntityType);
         const fields = await this.picklistCache.getFields(entityType);
         if (typeof rawFieldName === 'string' && rawFieldName.length > 0) {
           const field = fields.find(f => f.name?.toLowerCase() === rawFieldName.toLowerCase());
@@ -3442,6 +3508,9 @@ export class AutotaskToolHandler {
 
       // Generic entity reads (any entity; read-only)
       ...genericEntityHandlers(s),
+
+      // Services and service bundles: checks and writes
+      ...catalogHandlers(s, entity => this.picklistCache.getFields(entity)),
 
       // Billing Items (Approve and Post workflow)
       ['autotask_search_billing_items', async (a) => {
