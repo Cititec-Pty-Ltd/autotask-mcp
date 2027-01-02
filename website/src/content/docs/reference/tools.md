@@ -3,7 +3,7 @@ title: Tools Reference
 description: Reference for commonly used tools in the Autotask MCP Server.
 ---
 
-The Autotask MCP Server provides 146 tools. This reference lists commonly used tools by entity type.
+The Autotask MCP Server provides 156 tools. This reference lists commonly used tools by entity type.
 
 ## Connection
 
@@ -122,6 +122,16 @@ The Autotask MCP Server provides 146 tools. This reference lists commonly used t
 | `autotask_search_products` | Search products | `searchTerm`, `isActive` |
 | `autotask_check_product` | Read-only: whether `autotask_create_product` would create this product, and any existing product with the same name or the same manufacturer and model | as `autotask_create_product` |
 | `autotask_create_product` | Create a product with a manufacturer and model; returns an existing one instead of creating a duplicate | `name`, `manufacturerName`, `manufacturerProductName` (required), `templateProductId` or `productBillingCodeID` |
+| `autotask_check_service` | Read-only: checks a service create, or an update when `serviceId` is given, without sending it: problems, old and new values, price warnings | as the create or update |
+| `autotask_create_service` | Create a recurring service in the catalogue. Refused when the name exists | `name`, `unitPrice`, `periodType`, `billingCodeID` (required) |
+| `autotask_update_service` | Update a service, or switch it off with `isActive: false` (the API cannot delete services) | `serviceId` (required), fields to change |
+| `autotask_check_service_bundle` | Read-only: the same check for every service bundle change | `action`, then the arguments of that change |
+| `autotask_list_service_bundle_services` | List the services in a bundle | `serviceBundleId` (required) |
+| `autotask_create_service_bundle` | Create an empty service bundle. Refused when the name exists | `name`, `periodType`, `billingCodeID` (required) |
+| `autotask_update_service_bundle` | Update a bundle's own fields | `serviceBundleId` (required), fields to change |
+| `autotask_delete_service_bundle` | Delete a bundle. Refused when a contract uses it | `serviceBundleId` (required) |
+| `autotask_add_service_to_bundle` | Add a service to a bundle | `serviceBundleId`, `serviceId` (required) |
+| `autotask_remove_service_from_bundle` | Remove a service from a bundle | `serviceBundleId`, `bundleServiceId` (required) |
 
 ## Tasks
 
