@@ -3,7 +3,7 @@ title: Tools Reference
 description: Reference for commonly used tools in the Autotask MCP Server.
 ---
 
-The Autotask MCP Server provides 156 tools. This reference lists commonly used tools by entity type.
+The Autotask MCP Server provides 161 tools. This reference lists commonly used tools by entity type.
 
 ## Connection
 
@@ -132,6 +132,11 @@ The Autotask MCP Server provides 156 tools. This reference lists commonly used t
 | `autotask_delete_service_bundle` | Delete a bundle. Refused when a contract uses it | `serviceBundleId` (required) |
 | `autotask_add_service_to_bundle` | Add a service to a bundle | `serviceBundleId`, `serviceId` (required) |
 | `autotask_remove_service_from_bundle` | Remove a service from a bundle | `serviceBundleId`, `bundleServiceId` (required) |
+| `autotask_list_contract_charges` | List contract charges by contract, date, name or billed state | `contractID`, `name`, `purchasedAfter`, `purchasedBefore`, `isBilled`, `pageSize` (at least one filter) |
+| `autotask_check_contract_charges` | Read-only: checks adding, changing or deleting contract charges without doing it | `action`, then the arguments of that write |
+| `autotask_create_contract_charges` | Add 1 to 25 charges. What is left out is copied from the last charge of that name; a second one in the same month is refused | `charges`, `totalAmount` (required) |
+| `autotask_update_contract_charge` | Change a charge that has not been billed | `chargeId`, `companyName` (required), fields to change |
+| `autotask_delete_contract_charge` | Delete a charge that has not been billed | `chargeId`, `companyName` (required) |
 
 ## Tasks
 

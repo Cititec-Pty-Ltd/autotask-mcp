@@ -2,6 +2,10 @@
 
 ### Added
 
+- **Contract charges.** List, add (1 to 25 at once), change and delete charges on contracts, with a read-only check that returns every charge as it would be saved. Anything left out is copied from the contract's last charge of that name. The client's name must match the contract, the total must match the charges, and a second charge of that name in the same month is refused. Billed charges cannot be changed or deleted. A list that fails part way says what was added and what was not.
+
+- **`currentName`** is now required to update a service or service bundle, or to delete a bundle, so the person allowing the call sees which record it is and a wrong ID is refused.
+
 - **Service catalogue writes.** New tools create and update services and service bundles, delete a bundle, and add or remove the services in it. Autotask has no delete for a service, so switch it off with `isActive: false`. Two read-only checks, `autotask_check_service` and `autotask_check_service_bundle`, return the problems, the old and new values and a warning on any price change before anything is sent. A name that already exists is refused. Field lists adapted from WYRE-AI/autotask-mcp#437.
 
 - **`appendToResolution` on `autotask_create_time_entry`** also adds the summary notes to the end of the ticket's Resolution. Internal notes are never added. If that second write fails, the entry is still reported as created.
