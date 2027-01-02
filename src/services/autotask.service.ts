@@ -3351,6 +3351,27 @@ export class AutotaskService {
     this.logger.info(`Updated company location ${id} for company ${companyId}`);
   }
 
+  // Contract charges are a child of Contracts: every write goes through /Contracts/{id}/Charges.
+
+  async createContractCharge(contractId: number, body: Record<string, unknown>): Promise<number> {
+    const http = await this.ensureClient();
+    const id = await http.childCreate('Contracts', contractId, 'Charges', body);
+    this.logger.info(`Created contract charge ${id} on contract ${contractId}`);
+    return id;
+  }
+
+  async updateContractCharge(contractId: number, chargeId: number, changes: Record<string, unknown>): Promise<void> {
+    const http = await this.ensureClient();
+    await http.childUpdate('Contracts', contractId, 'Charges', chargeId, changes);
+    this.logger.info(`Updated contract charge ${chargeId}`);
+  }
+
+  async deleteContractCharge(contractId: number, chargeId: number): Promise<void> {
+    const http = await this.ensureClient();
+    await http.childDelete('Contracts', contractId, 'Charges', chargeId);
+    this.logger.info(`Deleted contract charge ${chargeId}`);
+  }
+
   // Service catalogue writes. getContractRecurringLines caches services and bundles by ID, so each
   // write refreshes its entry; replacing it (not deleting it) leaves a call already under way intact.
 

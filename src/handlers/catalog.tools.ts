@@ -95,6 +95,8 @@ const ID_FIELDS = new Set(['billingCodeID', 'vendorCompanyID', 'serviceLevelAgre
 const id = (description: string) => ({ type: 'number', description });
 const SERVICE_ID = { serviceId: id('Service ID') };
 const BUNDLE_ID = { serviceBundleId: id('Service bundle ID') };
+/** Shown to the person who allows the call, who would otherwise see only an ID. */
+const CURRENT_NAME = { currentName: { type: 'string', description: 'Its name as it is now. Must match, so the person approving sees what is changed.' } };
 const ROW_ID = { bundleServiceId: id('ID of the row that puts the service in the bundle (from autotask_list_service_bundle_services), not the service ID') };
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -114,7 +116,7 @@ export const CATALOG_TOOLS: McpTool[] = [
     'autotask_check_service',
     'Read-only. Checks a service create or update without sending it, with the same arguments: give serviceId to check autotask_update_service, leave it out to check autotask_create_service. ' +
       'Returns canProceed, the problems that would stop it, the old and new values, and a warning on any price change.',
-    { ...SERVICE_ID, ...SERVICE_FIELDS, periodType: PERIOD_TYPE }, [], READ
+    { ...SERVICE_ID, ...CURRENT_NAME, ...SERVICE_FIELDS, periodType: PERIOD_TYPE }, [], READ
   ),
   tool(
     'autotask_create_service',
@@ -124,7 +126,7 @@ export const CATALOG_TOOLS: McpTool[] = [
   tool(
     'autotask_update_service',
     `Update a recurring service in the catalogue, or switch it off with isActive false. ${UPDATE_NOTES}`,
-    { ...SERVICE_ID, ...SERVICE_FIELDS }, ['serviceId'], write('Update service', true, true)
+    { ...SERVICE_ID, ...CURRENT_NAME, ...SERVICE_FIELDS }, ['serviceId', 'currentName'], write('Update service', true, true)
   ),
   tool(
     'autotask_check_service_bundle',
@@ -132,7 +134,7 @@ export const CATALOG_TOOLS: McpTool[] = [
       'with the arguments of that write. Returns canProceed, the problems that would stop it, the old and new values, and a warning on any price change.',
     {
       action: { type: 'string', enum: ['create', 'update', 'delete', 'add_service', 'remove_service'] },
-      ...BUNDLE_ID, ...SERVICE_ID, ...ROW_ID, ...BUNDLE_FIELDS, periodType: PERIOD_TYPE,
+      ...BUNDLE_ID, ...CURRENT_NAME, ...SERVICE_ID, ...ROW_ID, ...BUNDLE_FIELDS, periodType: PERIOD_TYPE,
     }, [], READ
   ),
   tool(
@@ -148,12 +150,12 @@ export const CATALOG_TOOLS: McpTool[] = [
   tool(
     'autotask_update_service_bundle',
     `Update a service bundle's own fields, or switch it off with isActive false. ${UPDATE_NOTES}`,
-    { ...BUNDLE_ID, ...BUNDLE_FIELDS }, ['serviceBundleId'], write('Update service bundle', true, true)
+    { ...BUNDLE_ID, ...CURRENT_NAME, ...BUNDLE_FIELDS }, ['serviceBundleId', 'currentName'], write('Update service bundle', true, true)
   ),
   tool(
     'autotask_delete_service_bundle',
-    'DESTRUCTIVE, cannot be undone. Deletes a service bundle; the services in it are kept. Refused when a contract uses the bundle: switch it off with isActive false instead. Confirm with the user first.',
-    BUNDLE_ID, ['serviceBundleId'], write('Delete service bundle (cannot be undone)', true, false)
+    '⚠ DESTRUCTIVE, cannot be undone. Deletes a service bundle; the services in it are kept. Refused when a contract uses the bundle: switch it off with isActive false instead. Confirm with the user first.',
+    { ...BUNDLE_ID, ...CURRENT_NAME }, ['serviceBundleId', 'currentName'], write('Delete service bundle (cannot be undone)', true, false)
   ),
   tool(
     'autotask_add_service_to_bundle',
@@ -162,7 +164,7 @@ export const CATALOG_TOOLS: McpTool[] = [
   ),
   tool(
     'autotask_remove_service_from_bundle',
-    'Remove a service from a service bundle; the service itself is kept. Autotask may recalculate the bundle price.',
+    '⚠ DESTRUCTIVE. Remove a service from a service bundle; the service itself is kept. Autotask may recalculate the bundle price.',
     { ...BUNDLE_ID, ...ROW_ID }, ['serviceBundleId', 'bundleServiceId'], write('Remove service from bundle', true, false)
   ),
 ];
@@ -195,6 +197,17 @@ const nameKey = (v: unknown): string => (typeof v === 'string' ? collapse(v).toL
 const same = (a: unknown, b: unknown): boolean => (a ?? '') === (b ?? '');
 const show = (v: unknown): string => (v === undefined || v === null || v === '' ? '(empty)' : String(v));
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+
+/** The write tools require currentName; a check without it still reports everything else. */
+function checkCurrentName(plan: Plan, a: Row, noun: string): void {
+  if (a.currentName !== undefined && nameKey(a.currentName) !== nameKey(plan.record?.name)) {
+    plan.problems.push(`The ${noun} ${plan.record?.id} is named "${plan.record?.name}", not "${a.currentName}".`);
+  }
+}
+
+function needName(a: Row): void {
+  if (nameKey(a.currentName) === '') throw new Error('Nothing was changed. currentName is required: the name of the record as it is now.');
+}
 
 function needId(plan: Plan, a: Row, arg: string): number | null {
   if (isId(a[arg])) return a[arg];
@@ -284,11 +297,12 @@ export function catalogHandlers(
   async function planUpdate(kind: Kind, a: Row): Promise<Plan> {
     const plan = newPlan('update');
     const recordId = needId(plan, a, kind.idArg);
-    const wanted = readFields(plan, kind.fields, a, ['action', kind.idArg]);
+    const wanted = readFields(plan, kind.fields, a, ['action', 'currentName', kind.idArg]);
     if (recordId === null || plan.problems.length > 0) return plan;
     const record = await read(kind, recordId);
     if (!record) { plan.problems.push(`The ${kind.noun} ${recordId} was not found.`); return plan; }
     plan.record = record;
+    checkCurrentName(plan, a, kind.noun);
     const n = plan.contractLines = await contractLines(s, kind, recordId);
     for (const [f, v] of Object.entries(wanted)) {
       if (same(record[f], v)) continue;
@@ -321,6 +335,7 @@ export function catalogHandlers(
       plan.problems.push(`The service bundle ${bundleId} was not found.`);
       return null;
     }
+    checkCurrentName(plan, a, BUNDLE.noun);
     plan.contractLines = await contractLines(s, BUNDLE, bundleId);
     return bundleId;
   }
@@ -419,6 +434,7 @@ export function catalogHandlers(
   };
 
   const update = (kind: Kind) => async (a: Row): Promise<Result> => {
+    needName(a);
     const { plan } = await apply(planUpdate(kind, a), p => s.updateCatalogItem(kind.entity, p.record!.id, p.body));
     const recordId = plan.record!.id;
     const done = `Updated ${kind.noun} ${recordId} "${plan.record!.name}": ${plan.summary.join(', ')}.`;
@@ -452,6 +468,7 @@ export function catalogHandlers(
     ['autotask_create_service_bundle', create(BUNDLE)],
     ['autotask_update_service_bundle', update(BUNDLE)],
     ['autotask_delete_service_bundle', async a => {
+      needName(a);
       const { plan } = await apply(planDelete(a), p => s.deleteServiceBundle(p.record!.id));
       return { result: { deleted: true, id: plan.record!.id }, message: `Deleted service bundle ${plan.record!.id} "${plan.record!.name}".` };
     }],

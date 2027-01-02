@@ -130,7 +130,7 @@ describe('updating a service', () => {
       'GET /Services/7': () => ({ item: saved }),
       'PATCH /Services': (c: Call) => { saved = { ...saved, ...c.body }; return { itemId: 7 }; },
     });
-    const r = await run('autotask_update_service', { serviceId: 7, unitPrice: 12, isActive: false, unitCost: 4 });
+    const r = await run('autotask_update_service', { serviceId: 7, currentName: 'managed backup', unitPrice: 12, isActive: false, unitCost: 4 });
     expect(r.data).toMatchObject({ updated: true, verified: true, notApplied: [] });
     expect(writes()).toHaveLength(1);
     expect(writes()[0].body).toEqual({ id: 7, unitPrice: 12, isActive: false });
@@ -138,7 +138,7 @@ describe('updating a service', () => {
 
   it('names a field Autotask ignored', async () => {
     mockRoutes({ ...base, 'PATCH /Services': { itemId: 7 } });
-    const r = await run('autotask_update_service', { serviceId: 7, unitCost: 6 });
+    const r = await run('autotask_update_service', { serviceId: 7, currentName: 'managed backup', unitCost: 6 });
     expect(r.data).toMatchObject({ verified: false, notApplied: [{ field: 'unitCost', requested: 6, actual: 4 }] });
     expect(r.message).toContain('did NOT apply: unitCost');
   });
@@ -150,15 +150,23 @@ describe('updating a service', () => {
       'GET /Services/7': () => (patched ? new Status(403) : { item: SERVICE }),
       'PATCH /Services': () => { patched = true; return { itemId: 7 }; },
     });
-    const r = await run('autotask_update_service', { serviceId: 7, unitPrice: 12 });
+    const r = await run('autotask_update_service', { serviceId: 7, currentName: 'managed backup', unitPrice: 12 });
     expect(r.isError).toBe(false);
     expect(r.data).toMatchObject({ updated: true, verified: false });
   });
 
   it('never falls back to PUT, which would blank the other fields', async () => {
     mockRoutes({ ...base, 'PATCH /Services': new Status(404), 'PATCH /Services/7': new Status(404) });
-    expect((await run('autotask_update_service', { serviceId: 7, unitPrice: 12 })).isError).toBe(true);
+    expect((await run('autotask_update_service', { serviceId: 7, currentName: 'managed backup', unitPrice: 12 })).isError).toBe(true);
     expect(calls.some(c => c.method === 'PUT')).toBe(false);
+  });
+
+  it('needs the current name to match, so a wrong ID is caught', async () => {
+    mockRoutes(base);
+    expect((await run('autotask_check_service', { serviceId: 7, currentName: 'Other', unitPrice: 1 })).data.problems[0]).toContain('is named "Managed Backup"');
+    expect((await run('autotask_update_service', { serviceId: 7, unitPrice: 1 })).text).toContain('currentName is required');
+    expect((await run('autotask_delete_service_bundle', { serviceBundleId: 9, currentName: 'Silver' })).isError).toBe(true);
+    expect(writes()).toEqual([]);
   });
 
   it('refuses no change, a period change and an unknown service', async () => {
@@ -183,13 +191,13 @@ describe('service bundles', () => {
   it('refuses to delete a bundle a contract uses', async () => {
     mockRoutes({ ...base, 'POST /ContractServiceBundles/query/count': { queryCount: 1 } });
     expect((await run('autotask_check_service_bundle', { action: 'delete', serviceBundleId: 9 })).data.canProceed).toBe(false);
-    expect((await run('autotask_delete_service_bundle', { serviceBundleId: 9 })).isError).toBe(true);
+    expect((await run('autotask_delete_service_bundle', { serviceBundleId: 9, currentName: 'Gold' })).isError).toBe(true);
     expect(writes()).toEqual([]);
   });
 
   it('deletes an unused bundle', async () => {
     mockRoutes({ ...base, 'DELETE /ServiceBundles/9': {} });
-    expect((await run('autotask_delete_service_bundle', { serviceBundleId: 9 })).data.deleted).toBe(true);
+    expect((await run('autotask_delete_service_bundle', { serviceBundleId: 9, currentName: 'Gold' })).data.deleted).toBe(true);
     expect(writes()).toEqual([{ method: 'DELETE', path: '/ServiceBundles/9', body: undefined }]);
   });
 

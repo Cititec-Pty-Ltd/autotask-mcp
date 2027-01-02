@@ -24,6 +24,7 @@ import { buildTicketSearchParams } from './intent-router.js';
 import { TicketOps, TicketOpsError, mergeReport, type TicketChangePlan } from './ticket-move.js';
 import { genericEntityHandlers, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
 import { catalogHandlers } from './catalog.tools.js';
+import { contractChargeHandlers } from './contract-charges.tools.js';
 import { resolveFieldInfoEntity } from '../utils/field-info-entity.js';
 import { findTicketReference, FIND_REFERENCE_TOOL_NAME } from './ticket-reference.js';
 
@@ -3508,6 +3509,9 @@ export class AutotaskToolHandler {
 
       // Generic entity reads (any entity; read-only)
       ...genericEntityHandlers(s),
+
+      // Contract charges: list, check and writes
+      ...contractChargeHandlers(s),
 
       // Services and service bundles: checks and writes
       ...catalogHandlers(s, entity => this.picklistCache.getFields(entity)),

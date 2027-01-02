@@ -6,6 +6,7 @@ import { TICKET_CARD_META } from './card.builder.js';
 import { GENERIC_ENTITY_TOOLS, GENERIC_ENTITY_TOOL_NAMES } from './generic-entity.js';
 import { FIND_REFERENCE_TOOL } from './ticket-reference.js';
 import { CATALOG_TOOLS, CATALOG_TOOL_NAMES } from './catalog.tools.js';
+import { CONTRACT_CHARGE_TOOLS, CONTRACT_CHARGE_TOOL_NAMES } from './contract-charges.tools.js';
 
 // Contract shell fields shared by autotask_create_contract and
 // autotask_create_contracts_bulk (issue #237). Field names match the
@@ -2802,6 +2803,9 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
 
+  // Contract charges
+  ...CONTRACT_CHARGE_TOOLS,
+
   // Service catalogue checks and writes
   ...CATALOG_TOOLS,
 
@@ -4291,7 +4295,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',
-    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_get_company_default_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_get_contracts_recurring_lines', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_create_contract_service', 'autotask_update_contract_service']
+    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_get_company_default_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_get_contracts_recurring_lines', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_create_contract_service', 'autotask_update_contract_service', ...CONTRACT_CHARGE_TOOL_NAMES]
   },
   products_and_services: {
     description: 'Products, services, and service bundles catalog',
