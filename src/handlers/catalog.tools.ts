@@ -181,11 +181,13 @@ interface Plan {
   existing: Row[];
   /** The record being changed, when there is one. */
   record: Row | null;
+  /** Contract lines that use the record now. */
+  contractLines: number | null;
   body: Row;
 }
 
 const newPlan = (action: string): Plan =>
-  ({ action, problems: [], warnings: [], summary: [], changes: [], existing: [], record: null, body: {} });
+  ({ action, problems: [], warnings: [], summary: [], changes: [], existing: [], record: null, contractLines: null, body: {} });
 
 const collapse = (v: string): string => v.trim().replace(/\s+/g, ' ');
 const nameKey = (v: unknown): string => (typeof v === 'string' ? collapse(v).toLowerCase() : '');
@@ -287,6 +289,7 @@ export function catalogHandlers(
     const record = await read(kind, recordId);
     if (!record) { plan.problems.push(`The ${kind.noun} ${recordId} was not found.`); return plan; }
     plan.record = record;
+    const n = plan.contractLines = await contractLines(s, kind, recordId);
     for (const [f, v] of Object.entries(wanted)) {
       if (same(record[f], v)) continue;
       plan.body[f] = v;
@@ -301,7 +304,6 @@ export function catalogHandlers(
     await checkReferences(s, getFields, plan, kind, plan.body);
     const priced = plan.changes.filter(c => PRICE_FIELDS.has(c.field));
     if (priced.length > 0 || plan.body.isActive === false) {
-      const n = await contractLines(s, kind, recordId);
       const used = n === 0 ? 'No contract lines use it now' : `${n} contract line${n === 1 ? ' uses' : 's use'} it now`;
       if (priced.length > 0) {
         plan.warnings.push(`PRICE CHANGE (${priced.map(c => c.field).join(', ')}). ${used}. Autotask does not document whether a catalogue price change reaches existing contracts and quotes, so check them afterwards.`);
@@ -315,15 +317,19 @@ export function catalogHandlers(
     const bundleId = needId(plan, a, 'serviceBundleId');
     if (bundleId === null) return null;
     plan.record = await s.getServiceBundle(bundleId);
-    if (!plan.record) plan.problems.push(`The service bundle ${bundleId} was not found.`);
-    return plan.record ? bundleId : null;
+    if (!plan.record) {
+      plan.problems.push(`The service bundle ${bundleId} was not found.`);
+      return null;
+    }
+    plan.contractLines = await contractLines(s, BUNDLE, bundleId);
+    return bundleId;
   }
 
   async function planDelete(a: Row): Promise<Plan> {
     const plan = newPlan('delete');
     const bundleId = await loadBundle(plan, a);
     if (bundleId === null) return plan;
-    const n = await contractLines(s, BUNDLE, bundleId);
+    const n = plan.contractLines ?? 0;
     if (n > 0) plan.problems.push(`${n} contract line${n === 1 ? ' uses' : 's use'} service bundle ${bundleId}. Switch it off with isActive false instead.`);
     plan.summary.push(`Delete service bundle ${bundleId} "${plan.record!.name}"`);
     plan.warnings.push('This cannot be undone. The services in the bundle are kept.');
@@ -374,7 +380,11 @@ export function catalogHandlers(
       result: {
         canProceed, action: plan.action, problems: plan.problems, warnings: plan.warnings, summary: plan.summary,
         changes: plan.changes, existing: plan.existing,
-        record: plan.record && { id: plan.record.id, name: plan.record.name, isActive: plan.record.isActive ?? null },
+        // As it is now, so an approval step can show it beside the requested values.
+        record: plan.record && {
+          id: plan.record.id, name: plan.record.name, isActive: plan.record.isActive ?? null,
+          unitPrice: plan.record.unitPrice ?? null, unitCost: plan.record.unitCost ?? null, contractLines: plan.contractLines,
+        },
       },
       message: canProceed
         ? `This ${plan.action} would be sent. Nothing was changed. ${plan.warnings.join(' ')}`.trim()

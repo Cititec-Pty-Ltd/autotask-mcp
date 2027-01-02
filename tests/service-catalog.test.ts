@@ -163,7 +163,9 @@ describe('updating a service', () => {
 
   it('refuses no change, a period change and an unknown service', async () => {
     mockRoutes({ ...base, 'GET /Services/8': new Status(404) });
-    expect((await run('autotask_check_service', { serviceId: 7, unitPrice: 10 })).data.problems[0]).toContain('Nothing to change');
+    const unchanged = (await run('autotask_check_service', { serviceId: 7 })).data;
+    expect(unchanged.problems[0]).toContain('Nothing to change');
+    expect(unchanged.record).toMatchObject({ name: 'Managed Backup', unitPrice: 10, unitCost: 4, contractLines: 3 });
     expect((await run('autotask_check_service', { serviceId: 7, periodType: 2 })).data.problems[0]).toContain('cannot be changed');
     expect((await run('autotask_check_service', { serviceId: 8, unitPrice: 1 })).data.problems[0]).toContain('not found');
   });
